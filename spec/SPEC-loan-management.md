@@ -1,0 +1,94 @@
+# Spec: Loan Management (`/api/loan`) (`loan-management`) — V1
+
+Module ID: `loan-management`
+Depends on: `auth-client` ([SPEC-auth-client.md](./SPEC-auth-client.md))
+Capability Map: [capability-map.md](./capability-map.md)
+
+## Objective
+
+Nâng cấp phân hệ **Thao tác Khoản vay** tại đường dẫn `/loans` để làm việc 100% với REST API thực tế `/api/loan` của `.NET 8 DeFintechService` và tuân thủ phân quyền `loan:read`, `loan:write`, `loan:delete`.
+
+Người vận hành có quyền tương ứng có thể:
+- Xem và lọc danh sách đơn vay (`GET /api/loan`), nhận diện rõ các đơn đang chờ Hangfire job thẩm định (`status = 0: Pending`, `1: Processing`) và kết quả sau thẩm định (`APPROVE`, `REJECT`, `MANUAL`, `CONTRACT_INT_FAIL`, `ERROR`).
+- Xem chi tiết đơn vay (`GET /api/loan/{id}`).
+- Tạo đơn vay mới (`POST /api/loan`) với đầy đủ 5 trường chuẩn của Backend: `requestId`, `cicScore`, `fullName`, `loanAmount`, `term`.
+- Xóa đơn vay (`DELETE /api/loan/{id}` trả `204 No Content`) kèm hộp thoại xác nhận an toàn.
+
+## Tech Stack
+
+- Kế thừa toàn bộ stack của `auth-client` (React 19, TypeScript, Vite, `react-router-dom`, `lucide-react`, `vitest`).
+
+## Commands
+
+```bash
+Dev:   npm run dev
+Build: npm run build
+Test:  npm test -- --run
+```
+
+## Project Structure
+
+```text
+src/
+  api/
+    loanApi.ts                 → GET /api/loan, GET /api/loan/{id}, POST /api/loan, DELETE /api/loan/{id}
+  components/
+    loans/
+      LoanOperations.tsx       → Bảng danh sách, bộ lọc Status/Result, Modal tạo đơn, Xác nhận xóa, Drawer chi tiết
+    BadgesAndSelect.tsx        → Cập nhật ResultBadge hỗ trợ thêm MANUAL và ERROR
+tests/
+  loanApi.test.ts              → Kiểm thử mapping payload POST (requestId, term) và xử lý DELETE 204
+```
+
+## Code Style
+
+Payload tạo đơn vay sử dụng tên trường `requestId` (`camelCase`) và `term` (số nguyên tháng) theo DTO C#:
+
+```typescript
+export interface CreateLoanOrderRequest {
+  requestId: string;
+  cicScore: number;
+  fullName: string;
+  loanAmount: number;
+  term: number;
+}
+
+export async function deleteLoanById(id: number): Promise<void> {
+  await httpClient.delete<void>(`/api/loan/${id}`);
+}
+```
+
+## Testing Strategy
+
+- Unit test trong `tests/loanApi.test.ts`:
+  - Kiểm tra `createLoanOrder` gửi đúng JSON body `{ requestId, cicScore, fullName, loanAmount, term }` tới `POST /api/loan` và xử lý đúng phản hồi `201 Created` khi server chỉ trả `{ statusCode: 201, success: true, message }` (không bắt buộc có `data` object).
+  - Kiểm tra `deleteLoanById(16)` gọi đúng `DELETE /api/loan/16` (dùng `id` số nguyên của bản ghi, không truyền nhầm chuỗi `REQ-...`) và xử lý thành công HTTP `204 No Content`.
+
+## Boundaries
+
+- **Always:**
+  - Ẩn nút **"+ Tạo khoản vay"** nếu user không có quyền `loan:write`.
+  - Ẩn nút **"Xóa"** trên dòng và trong Drawer chi tiết nếu user không có quyền `loan:delete`.
+  - Hiển thị rõ thông báo sau khi tạo đơn: đơn mới ở trạng thái `Pending (0)` và sẽ được Hangfire `appraisal-job` tự động quét thẩm định mỗi phút (kèm nút **Làm mới** hoặc tùy chọn tự động làm mới danh sách khi có đơn `Pending` / `Processing`).
+  - Xử lý đầy đủ các giá trị `result`: `"APPROVE"`, `"REJECT"`, `"MANUAL"`, `"CONTRACT_INT_FAIL"`, `"ERROR"`, và trạng thái rỗng/`null` khi đơn chưa thẩm định xong.
+- **Ask first:**
+  - Bổ sung tính năng sửa đơn vay (`PUT /api/loan/{id}`) — hiện tại Backend đang là stub rỗng nên tuyệt đối không hiển thị nút Sửa trên UI.
+- **Never:**
+  - Truyền `loan.requestId` (chuỗi `"REQ-..."`) vào path `DELETE /api/loan/{requestId}` — tài liệu mục 7.5 quy định rõ tham số đường dẫn này là `id` số nguyên (`int`).
+
+## Success Criteria
+
+1. Trang `/loans` tải danh sách thực từ `GET /api/loan`, lọc chính xác theo `status` (`0`, `1`, `2`), `result` (`APPROVE`, `REJECT`, `MANUAL`, `CONTRACT_INT_FAIL`, `ERROR`, hoặc `Chưa có kết quả`) và tìm kiếm theo `requestId` / `fullName` / `id`.
+2. Form **Tạo khoản vay** validate đầy đủ `requestId`, `fullName`, `cicScore`, `loanAmount > 0`, `term > 0`; gửi `POST /api/loan` nhận `201` sẽ hiển thị `res.message` và tải lại danh sách.
+3. Click vào dòng mở Drawer gọi `GET /api/loan/{id}` hiển thị chi tiết bản ghi (xử lý gọn trường hợp `404`).
+4. Nút **Xóa đơn vay** (chỉ hiện khi có `loan:delete`) mở popup xác nhận nêu rõ mã đơn & tên khách hàng, gọi `DELETE /api/loan/{id}`, nhận `204` và cập nhật ngay danh sách.
+5. `npm test -- --run` và `npm run build` vượt qua 100%.
+
+## Out of Scope (Deferred)
+
+- Chỉnh sửa đơn vay (`PUT /api/loan/{id}`) — Chờ Backend triển khai logic thực tế cho stub endpoint này.
+- Phân trang phía server cho `/api/loan` — Hiện tại `GET /api/loan` trả mảng `LoanOrder[]` không phân trang.
+
+## Open Questions
+
+- Không còn câu hỏi mở cho module này.

@@ -1,0 +1,1177 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronRight,
+  Clock,
+  Filter,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {
+  LoanStatus,
+  type CreateLoanOrderRequest,
+  type LoanOrder,
+} from '../types/api';
+import { loanApi } from '../api/loanApi';
+import { ApiError } from '../api/httpClient';
+import { useAuth } from '../context/AuthContext';
+import {
+  CicScoreBadge,
+  FilterDropdown,
+  ResultBadge,
+  StatusBadge,
+  type FilterOption,
+} from './BadgesAndSelect';
+
+interface LoanOperationsProps {
+  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
+}
+
+function formatCurrencyVND(amount?: number): string {
+  if (amount === undefined || amount === null || Number.isNaN(amount)) {
+    return '—';
+  }
+  return `${amount.toLocaleString('vi-VN')}\u00A0₫`;
+}
+
+function splitDateTimeParts(iso?: string): { date: string; time: string } {
+  if (!iso) return { date: '—', time: '' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { date: iso, time: '' };
+  return {
+    date: d.toLocaleDateString('vi-VN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }),
+    time: d.toLocaleTimeString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+  };
+}
+
+function formatDateTimeInline(iso?: string): string {
+  const { date, time } = splitDateTimeParts(iso);
+  return time ? `${time} · ${date}` : date;
+}
+
+function generateNextRequestId(existingCount: number): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  const seq = String(existingCount + 1).padStart(3, '0');
+  return `REQ-${y}${m}${day}-${seq}`;
+}
+
+export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission('loan:write');
+  const canDelete = hasPermission('loan:delete');
+
+  const [loans, setLoans] = useState<LoanOrder[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [resultFilter, setResultFilter] = useState<string>('ALL');
+
+  // Detail Drawer state
+  const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
+  const [selectedLoanDetail, setSelectedLoanDetail] =
+    useState<LoanOrder | null>(null);
+  const [detailLoading, setDetailLoading] = useState<boolean>(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  // Create Modal state
+  const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [formRequestId, setFormRequestId] = useState<string>('');
+  const [formFullName, setFormFullName] = useState<string>('');
+  const [formCicScore, setFormCicScore] = useState<string>('720');
+  const [formLoanAmount, setFormLoanAmount] = useState<string>('8000000');
+  const [formTerm, setFormTerm] = useState<string>('6');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Delete confirmation state
+  const [loanToDelete, setLoanToDelete] = useState<LoanOrder | null>(null);
+  const [deleting, setDeleting] = useState<boolean>(false);
+
+  const loadLoans = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await loanApi.getAll();
+      setLoans(res.data ?? []);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? `Không thể kết nối tới GET /api/loan (${err.message}).`
+            : 'Không thể tải danh sách đơn vay từ máy chủ.';
+      setLoadError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLoans();
+  }, [loadLoans]);
+
+  // Lock background scroll while modal or drawer is open
+  useEffect(() => {
+    const hasOverlay =
+      isCreateOpen || selectedLoanId !== null || loanToDelete !== null;
+    if (!hasOverlay) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isCreateOpen, selectedLoanId, loanToDelete]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (loanToDelete && !deleting) setLoanToDelete(null);
+        else if (isCreateOpen && !submitting) setIsCreateOpen(false);
+        else if (selectedLoanId !== null) {
+          setSelectedLoanId(null);
+          setSelectedLoanDetail(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCreateOpen, submitting, selectedLoanId, loanToDelete, deleting]);
+
+  const openDetail = async (id: number) => {
+    setSelectedLoanId(id);
+    setDetailLoading(true);
+    setDetailError(null);
+    try {
+      const res = await loanApi.getById(id);
+      if (res.data) {
+        setSelectedLoanDetail(res.data);
+      } else {
+        setDetailError(`Không tìm thấy đơn vay #${id}.`);
+      }
+    } catch (err) {
+      setDetailError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? `Không thể tải GET /api/loan/${id}: ${err.message}`
+            : 'Lỗi kết nối khi tải chi tiết đơn vay.'
+      );
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const openCreateModal = () => {
+    setFormRequestId(generateNextRequestId(loans.length));
+    setFormFullName('');
+    setFormCicScore('720');
+    setFormLoanAmount('8000000');
+    setFormTerm('6');
+    setFormError(null);
+    setIsCreateOpen(true);
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const reqId = formRequestId.trim();
+    const name = formFullName.trim();
+    const cic = Number(formCicScore);
+    const amount = Number(formLoanAmount);
+    const term = Number(formTerm);
+
+    if (!reqId) {
+      setFormError('Vui lòng nhập mã yêu cầu (request_Id).');
+      return;
+    }
+    if (!name) {
+      setFormError('Vui lòng nhập họ và tên khách hàng (fullName).');
+      return;
+    }
+    if (!Number.isInteger(cic) || cic < 0 || cic > 1000) {
+      setFormError('Điểm CIC phải là số nguyên từ 0 đến 1000.');
+      return;
+    }
+    if (Number.isNaN(amount) || amount <= 0) {
+      setFormError('Số tiền vay (loanAmount) phải lớn hơn 0 VNĐ.');
+      return;
+    }
+    if (!Number.isInteger(term) || term <= 0) {
+      setFormError('Kỳ hạn vay (term) phải là số nguyên dương (tháng).');
+      return;
+    }
+
+    const dto: CreateLoanOrderRequest = {
+      requestId: reqId,
+      fullName: name,
+      cicScore: cic,
+      loanAmount: amount,
+      term,
+    };
+
+    setSubmitting(true);
+    try {
+      const res = await loanApi.create(dto);
+      onNotify(
+        'success',
+        res.message ??
+        `Đã tạo đơn ${reqId} (Pending). Hangfire appraisal-job sẽ thẩm định trong vòng 1 phút.`
+      );
+      setIsCreateOpen(false);
+      await loadLoans();
+    } catch (err) {
+      setFormError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? `Không thể gọi POST /api/loan (${err.message}).`
+            : 'Lỗi kết nối POST /api/loan.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!loanToDelete) return;
+    setDeleting(true);
+    try {
+      await loanApi.remove(loanToDelete.id);
+      onNotify(
+        'success',
+        `Đã xóa đơn vay #${loanToDelete.id} (${loanToDelete.requestId}).`
+      );
+      if (selectedLoanId === loanToDelete.id) {
+        setSelectedLoanId(null);
+        setSelectedLoanDetail(null);
+      }
+      setLoanToDelete(null);
+      await loadLoans();
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Không thể xóa đơn vay.'
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const filteredLoans = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return loans.filter((item) => {
+      if (statusFilter !== 'ALL' && String(item.status) !== statusFilter) {
+        return false;
+      }
+      if (resultFilter !== 'ALL') {
+        const normResult = (item.result ?? '').trim().toUpperCase();
+        if (resultFilter === 'NONE') {
+          if (normResult !== '' && normResult !== 'INIT') return false;
+        } else if (normResult !== resultFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const matchReq = item.requestId.toLowerCase().includes(q);
+        const matchName = item.fullName.toLowerCase().includes(q);
+        const matchId = String(item.id) === q;
+        return matchReq || matchName || matchId;
+      }
+      return true;
+    });
+  }, [loans, searchQuery, statusFilter, resultFilter]);
+
+  const summary = useMemo(() => {
+    let approved = 0;
+    let rejected = 0;
+    let pending = 0;
+    let other = 0;
+    for (const l of loans) {
+      const r = (l.result ?? '').trim().toUpperCase();
+      if (r === 'APPROVE') approved++;
+      else if (r === 'REJECT') rejected++;
+      else if (l.status === LoanStatus.Pending || l.status === LoanStatus.Processing)
+        pending++;
+      else other++;
+    }
+    return { total: loans.length, approved, rejected, pending, other };
+  }, [loans]);
+
+  const statusOptions = useMemo<FilterOption[]>(() => {
+    const counts = { 0: 0, 1: 0, 2: 0 };
+    for (const l of loans) {
+      if (l.status in counts) counts[l.status]++;
+    }
+    return [
+      { value: 'ALL', label: 'Tất cả', count: loans.length },
+      {
+        value: '0',
+        label: 'Chờ xử lý',
+        codeHint: '0 · Pending',
+        badge: <StatusBadge status={0} />,
+        count: counts[0],
+      },
+      {
+        value: '1',
+        label: 'Đang xử lý',
+        codeHint: '1 · Processing',
+        badge: <StatusBadge status={1} />,
+        count: counts[1],
+      },
+      {
+        value: '2',
+        label: 'Hoàn thành',
+        codeHint: '2 · Finishing',
+        badge: <StatusBadge status={2} />,
+        count: counts[2],
+      },
+    ];
+  }, [loans]);
+
+  const resultOptions = useMemo<FilterOption[]>(() => {
+    const counts: Record<string, number> = {
+      APPROVE: 0,
+      REJECT: 0,
+      MANUAL: 0,
+      CONTRACT_INT_FAIL: 0,
+      ERROR: 0,
+      NONE: 0,
+    };
+    for (const l of loans) {
+      const r = (l.result ?? '').trim().toUpperCase();
+      if (!r || r === 'INIT') counts.NONE++;
+      else counts[r] = (counts[r] ?? 0) + 1;
+    }
+    return [
+      { value: 'ALL', label: 'Tất cả', count: loans.length },
+      {
+        value: 'APPROVE',
+        label: 'Phê duyệt',
+        codeHint: 'APPROVE',
+        badge: <ResultBadge result="APPROVE" />,
+        count: counts.APPROVE,
+      },
+      {
+        value: 'REJECT',
+        label: 'Từ chối',
+        codeHint: 'REJECT',
+        badge: <ResultBadge result="REJECT" />,
+        count: counts.REJECT,
+      },
+      {
+        value: 'MANUAL',
+        label: 'Thẩm định thủ công',
+        codeHint: 'MANUAL',
+        badge: <ResultBadge result="MANUAL" />,
+        count: counts.MANUAL,
+      },
+      {
+        value: 'CONTRACT_INT_FAIL',
+        label: 'Lỗi khởi tạo HĐ',
+        codeHint: 'CONTRACT_INT_FAIL',
+        badge: <ResultBadge result="CONTRACT_INT_FAIL" />,
+        count: counts.CONTRACT_INT_FAIL,
+      },
+      {
+        value: 'ERROR',
+        label: 'Lỗi xử lý',
+        codeHint: 'ERROR',
+        badge: <ResultBadge result="ERROR" />,
+        count: counts.ERROR,
+      },
+      {
+        value: 'NONE',
+        label: 'Chờ thẩm định',
+        codeHint: 'Pending / INIT',
+        badge: <ResultBadge result={null} />,
+        count: counts.NONE,
+      },
+    ];
+  }, [loans]);
+
+  const hasActiveFilter =
+    searchQuery.trim() !== '' ||
+    statusFilter !== 'ALL' ||
+    resultFilter !== 'ALL';
+
+  return (
+    <div className="vc-section">
+      {/* Header & Primary Action */}
+      <div className="vc-page-header">
+        <div>
+          <h1 className="vc-page-title">Quản lý Đơn vay</h1>
+          <p className="vc-page-desc">
+            Kết nối trực tiếp <code>/api/loan</code>. Đơn mới tạo có trạng thái{' '}
+            <code>Pending (0)</code> và được Hangfire <code>appraisal-job</code>{' '}
+            tự động quét thẩm định mỗi phút.
+          </p>
+        </div>
+        <div className="vc-header-actions">
+          <button
+            type="button"
+            className="vc-btn vc-btn-secondary"
+            onClick={() => void loadLoans()}
+            disabled={loading}
+          >
+            <RefreshCw
+              size={15}
+              className={loading ? 'vc-spin' : ''}
+              aria-hidden="true"
+            />
+            Làm mới
+          </button>
+          {canWrite && (
+            <button
+              type="button"
+              className="vc-btn vc-btn-primary"
+              onClick={openCreateModal}
+            >
+              <Plus size={16} aria-hidden="true" />
+              Tạo khoản vay mới
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Compact Operational Strip */}
+      <div className="vc-ops-strip">
+        <div
+          className="vc-ops-metrics"
+          role="group"
+          aria-label="Lọc nhanh theo kết quả thẩm định"
+        >
+          <button
+            type="button"
+            aria-pressed={resultFilter === 'ALL'}
+            className={`vc-metric-pill ${resultFilter === 'ALL' ? 'is-active' : ''}`}
+            onClick={() => setResultFilter('ALL')}
+          >
+            <span>Tổng đơn vay</span>
+            <strong className="vc-tabular">{summary.total}</strong>
+          </button>
+          <button
+            type="button"
+            aria-pressed={resultFilter === 'APPROVE'}
+            className={`vc-metric-pill is-approve ${resultFilter === 'APPROVE' ? 'is-active' : ''}`}
+            onClick={() =>
+              setResultFilter(resultFilter === 'APPROVE' ? 'ALL' : 'APPROVE')
+            }
+          >
+            <span>Phê duyệt</span>
+            <strong className="vc-tabular">{summary.approved}</strong>
+          </button>
+          <button
+            type="button"
+            aria-pressed={resultFilter === 'REJECT'}
+            className={`vc-metric-pill is-reject ${resultFilter === 'REJECT' ? 'is-active' : ''}`}
+            onClick={() =>
+              setResultFilter(resultFilter === 'REJECT' ? 'ALL' : 'REJECT')
+            }
+          >
+            <span>Từ chối</span>
+            <strong className="vc-tabular">{summary.rejected}</strong>
+          </button>
+          <button
+            type="button"
+            aria-pressed={resultFilter === 'NONE'}
+            className={`vc-metric-pill ${resultFilter === 'NONE' ? 'is-active' : ''}`}
+            onClick={() =>
+              setResultFilter(resultFilter === 'NONE' ? 'ALL' : 'NONE')
+            }
+          >
+            <span>Chờ Hangfire</span>
+            <strong className="vc-tabular">{summary.pending}</strong>
+          </button>
+        </div>
+
+        {summary.pending > 0 && (
+          <div className="vc-active-flow-chip">
+            <Clock size={15} aria-hidden="true" />
+            <span>
+              Có <strong className="vc-tabular">{summary.pending}</strong> đơn
+              đang chờ Hangfire quét — bấm <strong>Làm mới</strong> sau vài
+              giây để cập nhật kết quả.
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Explicit Network / API Error Recovery Banner */}
+      {loadError && (
+        <div className="vc-alert vc-alert-danger" role="alert">
+          <WifiOff size={18} aria-hidden="true" />
+          <div className="vc-alert-content">
+            <strong>Không tải được danh sách đơn vay</strong>
+            <div>{loadError}</div>
+            <div className="vc-alert-actions">
+              <button
+                type="button"
+                className="vc-btn vc-btn-secondary vc-btn-sm"
+                onClick={() => void loadLoans()}
+              >
+                <RefreshCw size={13} />
+                Thử tải lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter & Search Bar */}
+      <div className="vc-panel">
+        <div className="vc-toolbar">
+          <div className="vc-search-box">
+            <Search size={16} className="vc-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="vc-input vc-search-input"
+              placeholder="Tìm theo RequestId, Họ tên hoặc ID..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Tìm kiếm đơn vay theo RequestId, Họ tên hoặc ID"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="vc-icon-btn vc-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="vc-filter-group">
+            <FilterDropdown
+              prefixLabel="Trạng thái"
+              ariaLabel="Lọc theo trạng thái xử lý (Status)"
+              value={statusFilter}
+              options={statusOptions}
+              onChange={setStatusFilter}
+              leadingIcon={<Filter size={14} />}
+            />
+
+            <FilterDropdown
+              prefixLabel="Kết quả"
+              ariaLabel="Lọc theo kết quả thẩm định (Result)"
+              value={resultFilter}
+              options={resultOptions}
+              onChange={setResultFilter}
+            />
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="vc-btn vc-btn-ghost"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('ALL');
+                  setResultFilter('ALL');
+                }}
+              >
+                Đặt lại lọc
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Data Table */}
+        <div className="vc-table-wrap">
+          <table className="vc-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Request ID</th>
+                <th>Khách hàng</th>
+                <th className="vc-text-right">Điểm CIC</th>
+                <th>Trạng thái</th>
+                <th>Kết quả</th>
+                <th>Tạo lúc</th>
+                <th>Cập nhật</th>
+                <th className="vc-text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={`skel-${i}`}>
+                    <td colSpan={9}>
+                      <div className="vc-skeleton-row" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredLoans.length === 0 ? (
+                <tr>
+                  <td colSpan={9}>
+                    <div className="vc-empty-state">
+                      <p className="vc-empty-title">
+                        {loadError
+                          ? 'Chưa có dữ liệu hiển thị do lỗi kết nối'
+                          : hasActiveFilter
+                            ? 'Không có đơn vay nào khớp bộ lọc'
+                            : 'Chưa có đơn vay nào trên hệ thống'}
+                      </p>
+                      <p className="vc-empty-desc">
+                        {loadError
+                          ? 'Kiểm tra lại dịch vụ Backend DeFintechService hoặc phiên đăng nhập.'
+                          : hasActiveFilter
+                            ? 'Thử mở rộng điều kiện Trạng thái, Kết quả hoặc xóa từ khóa tìm kiếm.'
+                            : canWrite
+                              ? 'Bấm "+ Tạo khoản vay mới" để gửi hồ sơ lên POST /api/loan.'
+                              : 'Chưa có đơn vay nào được tạo.'}
+                      </p>
+                      {hasActiveFilter ? (
+                        <button
+                          type="button"
+                          className="vc-btn vc-btn-secondary"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setStatusFilter('ALL');
+                            setResultFilter('ALL');
+                          }}
+                        >
+                          Xóa bộ lọc đang chọn
+                        </button>
+                      ) : !loadError && canWrite ? (
+                        <button
+                          type="button"
+                          className="vc-btn vc-btn-primary"
+                          onClick={openCreateModal}
+                        >
+                          <Plus size={15} />
+                          Tạo khoản vay mới
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                filteredLoans.map((loan) => {
+                  const isSelected = selectedLoanId === loan.id;
+                  const created = splitDateTimeParts(loan.created_on);
+                  const updated = splitDateTimeParts(loan.updated_on);
+
+                  return (
+                    <tr
+                      key={loan.id}
+                      className={`vc-clickable-row ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => void openDetail(loan.id)}
+                    >
+                      <td className="vc-mono vc-tabular vc-muted vc-nowrap">
+                        #{loan.id}
+                      </td>
+                      <td className="vc-nowrap">
+                        <span className="vc-code-pill">{loan.requestId}</span>
+                      </td>
+                      <td
+                        className="vc-font-medium vc-customer-cell"
+                        title={loan.fullName}
+                      >
+                        {loan.fullName}
+                      </td>
+                      <td className="vc-text-right vc-tabular vc-nowrap">
+                        <CicScoreBadge score={loan.cicScore} />
+                      </td>
+                      <td className="vc-nowrap">
+                        <StatusBadge status={loan.status} />
+                      </td>
+                      <td className="vc-nowrap">
+                        <ResultBadge result={loan.result} />
+                      </td>
+                      <td className="vc-tabular">
+                        <div className="vc-datetime-stack">
+                          <span className="vc-datetime-date">
+                            {created.date}
+                          </span>
+                          <span className="vc-datetime-time">
+                            {created.time}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="vc-tabular">
+                        <div className="vc-datetime-stack">
+                          <span className="vc-datetime-date">
+                            {updated.date}
+                          </span>
+                          <span className="vc-datetime-time">
+                            {updated.time}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="vc-text-right vc-nowrap">
+                        <div className="vc-row-actions">
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className="vc-icon-btn vc-icon-btn-danger"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLoanToDelete(loan);
+                              }}
+                              title="Xóa đơn vay"
+                              aria-label={`Xóa đơn vay ${loan.requestId}`}
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="vc-icon-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void openDetail(loan.id);
+                            }}
+                            aria-label={`Xem chi tiết đơn vay ${loan.requestId}`}
+                          >
+                            <ChevronRight size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Create Loan Modal */}
+      {isCreateOpen && canWrite && (
+        <div
+          className="vc-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-loan-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setIsCreateOpen(false);
+            }
+          }}
+        >
+          <div className="vc-modal">
+            <div className="vc-modal-header">
+              <div>
+                <h2 id="create-loan-title" className="vc-modal-title">
+                  Tạo khoản vay mới
+                </h2>
+                <p className="vc-modal-subtitle">
+                  Gửi <code>CreateLoanOrderRequest</code> tới{' '}
+                  <code>POST /api/loan</code>. Đơn mới tạo sẽ chờ Hangfire job
+                  quét thẩm định.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="vc-icon-btn"
+                onClick={() => setIsCreateOpen(false)}
+                aria-label="Đóng cửa sổ tạo khoản vay"
+                disabled={submitting}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateSubmit(e)}>
+              <div className="vc-modal-body">
+                {formError && (
+                  <div className="vc-alert vc-alert-danger" role="alert">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+
+                <div className="vc-form-grid">
+                  <div className="vc-field">
+                    <label htmlFor="req-id" className="vc-label">
+                      Mã yêu cầu (<code>request_Id</code>) *
+                    </label>
+                    <div className="vc-input-group">
+                      <input
+                        id="req-id"
+                        type="text"
+                        maxLength={64}
+                        className="vc-input vc-mono"
+                        value={formRequestId}
+                        onChange={(e) => setFormRequestId(e.target.value)}
+                        placeholder="REQ-2026-002"
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="vc-btn vc-btn-secondary"
+                        onClick={() =>
+                          setFormRequestId(
+                            `REQ-${new Date()
+                              .toISOString()
+                              .slice(0, 10)
+                              .replace(/-/g, '')}-${Math.floor(
+                                100 + Math.random() * 900
+                              )}`
+                          )
+                        }
+                      >
+                        Sinh mã
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="vc-field">
+                    <label htmlFor="full-name" className="vc-label">
+                      Họ và tên khách hàng (<code>fullName</code>) *
+                    </label>
+                    <input
+                      id="full-name"
+                      type="text"
+                      maxLength={120}
+                      className="vc-input"
+                      value={formFullName}
+                      onChange={(e) => setFormFullName(e.target.value)}
+                      placeholder="Ví dụ: Trần Thị B"
+                      autoFocus
+                      required
+                    />
+                  </div>
+
+                  <div className="vc-field">
+                    <label htmlFor="cic-score" className="vc-label">
+                      Điểm tín dụng CIC (<code>cicScore</code>) *
+                    </label>
+                    <input
+                      id="cic-score"
+                      type="number"
+                      min={0}
+                      max={1000}
+                      className="vc-input vc-tabular"
+                      value={formCicScore}
+                      onChange={(e) => setFormCicScore(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="vc-field">
+                    <label htmlFor="loan-amount" className="vc-label">
+                      Số tiền vay (<code>loanAmount</code>) *
+                    </label>
+                    <input
+                      id="loan-amount"
+                      type="number"
+                      min={100000}
+                      className="vc-input vc-tabular"
+                      value={formLoanAmount}
+                      onChange={(e) => setFormLoanAmount(e.target.value)}
+                      required
+                    />
+                    <span className="vc-field-hint vc-tabular">
+                      Quy đổi:{' '}
+                      <strong>
+                        {formatCurrencyVND(Number(formLoanAmount))}
+                      </strong>
+                    </span>
+                  </div>
+
+                  <div className="vc-field vc-field-full">
+                    <label htmlFor="loan-term-input" className="vc-label">
+                      Kỳ hạn vay (<code>term</code> — số tháng) *
+                    </label>
+                    <div className="vc-term-pills">
+                      {[3, 6, 9, 12, 14, 16, 18, 24].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          aria-pressed={Number(formTerm) === m}
+                          className={`vc-term-pill vc-tabular ${Number(formTerm) === m ? 'is-selected' : ''
+                            }`}
+                          onClick={() => setFormTerm(String(m))}
+                        >
+                          {m} tháng
+                        </button>
+                      ))}
+                      <input
+                        id="loan-term-input"
+                        type="number"
+                        min={1}
+                        max={120}
+                        className="vc-input vc-input-compact vc-tabular"
+                        style={{ width: '110px' }}
+                        value={formTerm}
+                        onChange={(e) => setFormTerm(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="vc-modal-footer">
+                <button
+                  type="button"
+                  className="vc-btn vc-btn-secondary"
+                  onClick={() => setIsCreateOpen(false)}
+                  disabled={submitting}
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  className="vc-btn vc-btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2
+                        size={15}
+                        className="vc-spin"
+                        aria-hidden="true"
+                      />
+                      Đang gửi...
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={15} aria-hidden="true" />
+                      Gửi đơn vay
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Loan Detail Drawer */}
+      {selectedLoanId !== null && (
+        <div
+          className="vc-overlay vc-drawer-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drawer-loan-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setSelectedLoanId(null);
+              setSelectedLoanDetail(null);
+            }
+          }}
+        >
+          <aside className="vc-drawer">
+            <div className="vc-drawer-header">
+              <div>
+                <div className="vc-drawer-id-row">
+                  <span className="vc-mono vc-muted">#{selectedLoanId}</span>
+                  {selectedLoanDetail && (
+                    <span className="vc-code-pill">
+                      {selectedLoanDetail.requestId}
+                    </span>
+                  )}
+                </div>
+                <h2 id="drawer-loan-title" className="vc-drawer-title">
+                  {selectedLoanDetail?.fullName ??
+                    (detailError ? 'Không tải được đơn vay' : 'Đang tải...')}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="vc-icon-btn"
+                onClick={() => {
+                  setSelectedLoanId(null);
+                  setSelectedLoanDetail(null);
+                }}
+                aria-label="Đóng chi tiết đơn vay"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="vc-drawer-body">
+              {detailLoading ? (
+                <div className="vc-drawer-loading">
+                  <Loader2 size={22} className="vc-spin" aria-hidden="true" />
+                  <span>
+                    Đang truy vấn <code>GET /api/loan/{selectedLoanId}</code>...
+                  </span>
+                </div>
+              ) : detailError ? (
+                <div className="vc-alert vc-alert-danger" role="alert">
+                  <AlertTriangle size={17} aria-hidden="true" />
+                  <div className="vc-alert-content">
+                    <strong>Lỗi tải chi tiết đơn vay</strong>
+                    <div>{detailError}</div>
+                    <div className="vc-alert-actions">
+                      <button
+                        type="button"
+                        className="vc-btn vc-btn-secondary vc-btn-sm"
+                        onClick={() => void openDetail(selectedLoanId)}
+                      >
+                        <RefreshCw size={13} />
+                        Thử lại
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : selectedLoanDetail ? (
+                <>
+                  <div className="vc-detail-status-bar">
+                    <StatusBadge status={selectedLoanDetail.status} showCode />
+                    <ResultBadge
+                      result={selectedLoanDetail.result}
+                      showEnumKey
+                    />
+                  </div>
+
+                  <div className="vc-kv-grid">
+                    <div className="vc-kv-item">
+                      <span className="vc-kv-label">Điểm tín dụng CIC</span>
+                      <strong className="vc-kv-value vc-tabular">
+                        {selectedLoanDetail.cicScore} điểm
+                      </strong>
+                    </div>
+                    <div className="vc-kv-item">
+                      <span className="vc-kv-label">Số tiền vay</span>
+                      <strong className="vc-kv-value vc-tabular">
+                        {formatCurrencyVND(selectedLoanDetail.loanAmount)}
+                      </strong>
+                    </div>
+                    <div className="vc-kv-item">
+                      <span className="vc-kv-label">Kỳ hạn vay</span>
+                      <strong className="vc-kv-value vc-tabular">
+                        {selectedLoanDetail.term
+                          ? `${selectedLoanDetail.term} tháng`
+                          : '—'}
+                      </strong>
+                    </div>
+                    <div className="vc-kv-item">
+                      <span className="vc-kv-label">Mã yêu cầu</span>
+                      <strong className="vc-kv-value vc-mono">
+                        {selectedLoanDetail.requestId}
+                      </strong>
+                    </div>
+                    <div className="vc-kv-item">
+                      <span className="vc-kv-label">Thời gian tạo</span>
+                      <span className="vc-kv-sub vc-tabular">
+                        {formatDateTimeInline(selectedLoanDetail.created_on)}
+                      </span>
+                    </div>
+                    <div className="vc-kv-item">
+                      <span className="vc-kv-label">Cập nhật cuối</span>
+                      <span className="vc-kv-sub vc-tabular">
+                        {formatDateTimeInline(selectedLoanDetail.updated_on)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {canDelete && (
+                    <div className="vc-reset-box">
+                      <span className="vc-text-xs vc-muted">
+                        Thao tác quản trị đơn vay:
+                      </span>
+                      <button
+                        type="button"
+                        className="vc-btn vc-btn-danger vc-btn-sm"
+                        onClick={() => setLoanToDelete(selectedLoanDetail)}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        Xóa đơn vay #{selectedLoanDetail.id}
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {loanToDelete && (
+        <div
+          className="vc-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="del-loan-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleting) {
+              setLoanToDelete(null);
+            }
+          }}
+        >
+          <div className="vc-modal vc-modal-sm">
+            <div className="vc-modal-header">
+              <h2 id="del-loan-title" className="vc-modal-title">
+                Xác nhận xóa đơn vay
+              </h2>
+              <button
+                type="button"
+                className="vc-icon-btn"
+                onClick={() => setLoanToDelete(null)}
+                disabled={deleting}
+                aria-label="Đóng xác nhận xóa đơn vay"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="vc-modal-body">
+              <p className="vc-body-text">
+                Bạn sắp xóa vĩnh viễn đơn vay{' '}
+                <code>#{loanToDelete.id}</code> (
+                <code>{loanToDelete.requestId}</code>) của khách hàng{' '}
+                <strong>{loanToDelete.fullName}</strong> qua{' '}
+                <code>DELETE /api/loan/{loanToDelete.id}</code>.
+              </p>
+            </div>
+            <div className="vc-modal-footer">
+              <button
+                type="button"
+                className="vc-btn vc-btn-secondary"
+                onClick={() => setLoanToDelete(null)}
+                disabled={deleting}
+              >
+                Giữ lại
+              </button>
+              <button
+                type="button"
+                className="vc-btn vc-btn-danger"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deleting}
+              >
+                {deleting ? (
+                  <>
+                    <Loader2 size={14} className="vc-spin" aria-hidden="true" />
+                    Đang xóa...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} aria-hidden="true" />
+                    Xóa đơn vay
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
