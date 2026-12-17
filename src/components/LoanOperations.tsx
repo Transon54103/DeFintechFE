@@ -281,26 +281,39 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
 
   const filteredLoans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return loans.filter((item) => {
-      if (statusFilter !== 'ALL' && String(item.status) !== statusFilter) {
-        return false;
-      }
-      if (resultFilter !== 'ALL') {
-        const normResult = (item.result ?? '').trim().toUpperCase();
-        if (resultFilter === 'NONE') {
-          if (normResult !== '' && normResult !== 'INIT') return false;
-        } else if (normResult !== resultFilter) {
+
+    return loans
+      .filter((item) => {
+        if (statusFilter !== 'ALL' && String(item.status) !== statusFilter) {
           return false;
         }
-      }
-      if (q) {
-        const matchReq = item.requestId.toLowerCase().includes(q);
-        const matchName = item.fullName.toLowerCase().includes(q);
-        const matchId = String(item.id) === q;
-        return matchReq || matchName || matchId;
-      }
-      return true;
-    });
+
+        if (resultFilter !== 'ALL') {
+          const normResult = (item.result ?? '').trim().toUpperCase();
+
+          if (resultFilter === 'NONE') {
+            if (normResult !== '' && normResult !== 'INIT') return false;
+          } else if (normResult !== resultFilter) {
+            return false;
+          }
+        }
+
+        if (q) {
+          const matchReq = item.requestId.toLowerCase().includes(q);
+          const matchName = item.fullName.toLowerCase().includes(q);
+          const matchId = String(item.id) === q;
+
+          return matchReq || matchName || matchId;
+        }
+
+        return true;
+      })
+      .sort((a: LoanOrder, b: LoanOrder) => {
+        return (
+          new Date(b.created_on).getTime() -
+          new Date(a.created_on).getTime()
+        );
+      });
   }, [loans, searchQuery, statusFilter, resultFilter]);
 
   const summary = useMemo(() => {
