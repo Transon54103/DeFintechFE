@@ -17,7 +17,7 @@ describe('Task 5: loanApi (/api/loan)', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends exact CreateLoanOrderRequest fields (request_Id, term) and handles 201 without data', async () => {
+  it('sends exact CreateLoanOrderRequest fields (requestId, term) and handles 201 without data', async () => {
     let capturedBody: unknown = null;
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body));
@@ -33,7 +33,7 @@ describe('Task 5: loanApi (/api/loan)', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await loanApi.create({
-      request_Id: 'REQ-2026-002',
+      requestId: 'REQ-2026-002',
       cicScore: 750,
       fullName: 'Trần Thị B',
       loanAmount: 8000000,
@@ -41,7 +41,7 @@ describe('Task 5: loanApi (/api/loan)', () => {
     });
 
     expect(capturedBody).toEqual({
-      request_Id: 'REQ-2026-002',
+      requestId: 'REQ-2026-002',
       cicScore: 750,
       fullName: 'Trần Thị B',
       loanAmount: 8000000,

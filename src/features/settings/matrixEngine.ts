@@ -41,6 +41,8 @@ export type ConditionColumnMode = 'range' | 'single';
 export interface MatrixConditionColumn {
   id: string;
   mode: ConditionColumnMode;
+  /** Nhãn gợi nhớ chỉ hiển thị ở giao diện cục bộ (không ảnh hưởng chuỗi JSON gửi API) */
+  label?: string;
 }
 
 export interface MatrixCell {

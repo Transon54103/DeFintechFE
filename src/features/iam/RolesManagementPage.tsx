@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Edit3,
@@ -11,34 +12,30 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { PermissionItem, RoleDetail } from '../types/api';
-import { rolesApi } from '../api/rolesApi';
-import { ApiError } from '../api/httpClient';
-import { useAuth } from '../context/AuthContext';
+import type { RoleDetail } from '../../types/api';
+import { rolesApi } from '../../api/rolesApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { getErrorMessage } from '../../utils/errors';
 import {
   groupPermissionsByResource,
   isProtectedAdminRole,
-} from '../utils/iamGuards';
+} from '../../utils/iamGuards';
 
-interface RolesManagementPageProps {
-  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
-}
-
-export const RolesManagementPage: React.FC<RolesManagementPageProps> = ({
-  onNotify,
-}) => {
+export const RolesManagementPage: React.FC = () => {
   const { session, hasPermission, isAdmin } = useAuth();
+  const { notify } = useToast();
+  const queryClient = useQueryClient();
   const canWrite = hasPermission('roles:write');
 
-  const [roles, setRoles] = useState<RoleDetail[]>([]);
-  const [allPermissions, setAllPermissions] = useState<PermissionItem[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Permission checkboxes state for selected role
   const [draftPermIds, setDraftPermIds] = useState<number[]>([]);
-  const [savingPerms, setSavingPerms] = useState(false);
 
   // Create / Edit Role Modal
   const [roleModalMode, setRoleModalMode] = useState<'create' | 'edit' | null>(
@@ -46,44 +43,45 @@ export const RolesManagementPage: React.FC<RolesManagementPageProps> = ({
   );
   const [mName, setMName] = useState('');
   const [mDesc, setMDesc] = useState('');
-  const [mSubmitting, setMSubmitting] = useState(false);
   const [mError, setMError] = useState<string | null>(null);
 
   // Delete confirmation
   const [roleToDelete, setRoleToDelete] = useState<RoleDetail | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
+  const rolesBundleQuery = useQuery({
+    queryKey: queryKeys.roles.bundle(),
+    queryFn: async ({ signal }) => {
       const [rolesRes, permsRes] = await Promise.all([
-        rolesApi.getAll(),
-        rolesApi.getSystemPermissions(),
+        rolesApi.getAll(signal),
+        rolesApi.getSystemPermissions(signal),
       ]);
-      const list = rolesRes.data ?? [];
-      setRoles(list);
-      setAllPermissions(permsRes.data ?? []);
-      setSelectedRoleId((prev) => {
-        if (prev && list.some((r) => r.id === prev)) return prev;
-        return list[0]?.id ?? null;
-      });
-    } catch (err) {
-      setLoadError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Không thể tải danh sách vai trò.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return {
+        roles: rolesRes.data ?? [],
+        permissions: permsRes.data ?? [],
+      };
+    },
+  });
+
+  const roles = rolesBundleQuery.data?.roles ?? [];
+  const allPermissions = rolesBundleQuery.data?.permissions ?? [];
+  const loading = rolesBundleQuery.isPending || rolesBundleQuery.isFetching;
+  const loadError = rolesBundleQuery.error
+    ? getErrorMessage(
+        rolesBundleQuery.error,
+        'Không thể tải danh sách vai trò.'
+      )
+    : null;
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (roles.length === 0) return;
+    setSelectedRoleId((prev) =>
+      prev && roles.some((r) => r.id === prev) ? prev : roles[0].id
+    );
+  }, [roles]);
+
+  const loadData = () => {
+    void rolesBundleQuery.refetch();
+  };
 
   const activeRole = useMemo(
     () => roles.find((r) => r.id === selectedRoleId) ?? null,
@@ -103,6 +101,20 @@ export const RolesManagementPage: React.FC<RolesManagementPageProps> = ({
     ? isProtectedAdminRole(activeRole.name)
     : false;
   const canEditSelectedRole = canWrite && !isSelectedRoleProtected;
+
+  const isPermsDirty = useMemo(() => {
+    if (!activeRole || !canEditSelectedRole) return false;
+    const savedSorted = [...activeRole.permissions.map((p) => p.id)]
+      .sort((a, b) => a - b)
+      .join(',');
+    const draftSorted = [...draftPermIds].sort((a, b) => a - b).join(',');
+    return savedSorted !== draftSorted;
+  }, [activeRole, canEditSelectedRole, draftPermIds]);
+
+  const { confirmDiscard: confirmDiscardRolePerms } = useUnsavedChanges(
+    isPermsDirty,
+    'Bạn có thay đổi phân quyền chưa lưu cho vai trò này. Bạn có chắc muốn chuyển đi và bỏ qua thay đổi?'
+  );
 
   const userPermSet = useMemo(
     () => new Set<string>(session?.permissions ?? []),
@@ -124,7 +136,85 @@ export const RolesManagementPage: React.FC<RolesManagementPageProps> = ({
     setRoleModalMode('edit');
   };
 
-  const handleSaveRoleModal = async (e: React.FormEvent) => {
+  const saveRoleMutation = useMutation({
+    mutationFn: async (params: {
+      mode: 'create' | 'edit';
+      id?: number;
+      name: string;
+      description?: string;
+    }) => {
+      if (params.mode === 'create') {
+        return rolesApi.create({
+          name: params.name,
+          description: params.description,
+        });
+      }
+      return rolesApi.update(params.id!, {
+        name: params.name,
+        description: params.description,
+      });
+    },
+    onSuccess: async (res, params) => {
+      notify(
+        'success',
+        res.message ??
+          (params.mode === 'create'
+            ? `Đã tạo vai trò "${params.name}".`
+            : `Đã cập nhật vai trò "${params.name}".`)
+      );
+      setRoleModalMode(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.roles.all });
+      if (params.mode === 'create' && res.data?.id) {
+        setSelectedRoleId(res.data.id);
+      }
+    },
+    onError: (err) => {
+      setMError(getErrorMessage(err, 'Không thể lưu vai trò.'));
+    },
+  });
+
+  const deleteRoleMutation = useMutation({
+    mutationFn: (role: RoleDetail) => rolesApi.remove(role.id),
+    onSuccess: async (res, role) => {
+      notify('success', res.message ?? `Đã xóa vai trò "${role.name}".`);
+      setRoleToDelete(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.roles.all });
+    },
+    onError: (err) => {
+      notify('error', getErrorMessage(err, 'Không thể xóa vai trò.'));
+    },
+  });
+
+  const assignPermsMutation = useMutation({
+    mutationFn: (params: { id: number; name: string; permissionIds: number[] }) =>
+      rolesApi.assignPermissions(params.id, {
+        permissionIds: params.permissionIds,
+      }),
+    onSuccess: async (res, params) => {
+      notify(
+        'success',
+        res.message ??
+          `Đã lưu phân quyền cho vai trò "${params.name}" (Refresh Token của các user thuộc Role này đã được thu hồi).`
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.roles.all });
+    },
+    onError: (err) => {
+      notify('error', getErrorMessage(err, 'Không thể lưu phân quyền.'));
+    },
+  });
+
+  const mSubmitting = saveRoleMutation.isPending;
+  const deleting = deleteRoleMutation.isPending;
+  const savingPerms = assignPermsMutation.isPending;
+
+  const hasOverlay = roleModalMode !== null || roleToDelete !== null;
+  useBodyScrollLock(hasOverlay);
+  useEscapeKey(hasOverlay, () => {
+    if (roleToDelete && !deleting) setRoleToDelete(null);
+    else if (roleModalMode && !mSubmitting) setRoleModalMode(null);
+  });
+
+  const handleSaveRoleModal = (e: React.FormEvent) => {
     e.preventDefault();
     setMError(null);
     const cleanName = mName.trim();
@@ -136,78 +226,27 @@ export const RolesManagementPage: React.FC<RolesManagementPageProps> = ({
       setMError('Mô tả không vượt quá 255 ký tự.');
       return;
     }
-
-    setMSubmitting(true);
-    try {
-      if (roleModalMode === 'create') {
-        const res = await rolesApi.create({
-          name: cleanName,
-          description: mDesc.trim() || undefined,
-        });
-        onNotify('success', res.message ?? `Đã tạo vai trò "${cleanName}".`);
-        setRoleModalMode(null);
-        await loadData();
-        if (res.data?.id) setSelectedRoleId(res.data.id);
-      } else if (roleModalMode === 'edit' && activeRole) {
-        const res = await rolesApi.update(activeRole.id, {
-          name: cleanName,
-          description: mDesc.trim() || undefined,
-        });
-        onNotify('success', res.message ?? `Đã cập nhật vai trò "${cleanName}".`);
-        setRoleModalMode(null);
-        await loadData();
-      }
-    } catch (err) {
-      setMError(
-        err instanceof ApiError ? err.message : 'Không thể lưu vai trò.'
-      );
-    } finally {
-      setMSubmitting(false);
-    }
+    if (!roleModalMode) return;
+    saveRoleMutation.mutate({
+      mode: roleModalMode,
+      id: activeRole?.id,
+      name: cleanName,
+      description: mDesc.trim() || undefined,
+    });
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = () => {
     if (!roleToDelete) return;
-    setDeleting(true);
-    try {
-      const res = await rolesApi.remove(roleToDelete.id);
-      onNotify(
-        'success',
-        res.message ?? `Đã xóa vai trò "${roleToDelete.name}".`
-      );
-      setRoleToDelete(null);
-      await loadData();
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof ApiError ? err.message : 'Không thể xóa vai trò.'
-      );
-    } finally {
-      setDeleting(false);
-    }
+    deleteRoleMutation.mutate(roleToDelete);
   };
 
-  const handleSavePermissions = async () => {
+  const handleSavePermissions = () => {
     if (!activeRole || !canEditSelectedRole) return;
-    setSavingPerms(true);
-    try {
-      const res = await rolesApi.assignPermissions(activeRole.id, {
-        permissionIds: draftPermIds,
-      });
-      onNotify(
-        'success',
-        res.message ??
-          `Đã lưu phân quyền cho vai trò "${activeRole.name}" (Refresh Token của các user thuộc Role này đã được thu hồi).`
-      );
-      await loadData();
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof ApiError ? err.message : 'Không thể lưu phân quyền.'
-      );
-    } finally {
-      setSavingPerms(false);
-    }
+    assignPermsMutation.mutate({
+      id: activeRole.id,
+      name: activeRole.name,
+      permissionIds: draftPermIds,
+    });
   };
 
   return (
@@ -276,7 +315,11 @@ export const RolesManagementPage: React.FC<RolesManagementPageProps> = ({
                       className={`vc-node-nav-btn ${
                         isSelected ? 'is-active' : ''
                       }`}
-                      onClick={() => setSelectedRoleId(r.id)}
+                      onClick={() => {
+                        if (r.id === selectedRoleId) return;
+                        if (!confirmDiscardRolePerms()) return;
+                        setSelectedRoleId(r.id);
+                      }}
                     >
                       <div className="vc-node-nav-top">
                         <strong className="vc-node-nav-code">{r.name}</strong>

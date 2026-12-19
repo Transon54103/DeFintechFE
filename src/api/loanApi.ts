@@ -6,12 +6,12 @@ import type {
 import { httpClient } from './httpClient';
 
 export const loanApi = {
-  getAll(): Promise<ApiResponse<LoanOrder[]>> {
-    return httpClient.get<LoanOrder[]>('/api/loan');
+  getAll(signal?: AbortSignal): Promise<ApiResponse<LoanOrder[]>> {
+    return httpClient.get<LoanOrder[]>('/api/loan', { signal });
   },
 
-  getById(id: number): Promise<ApiResponse<LoanOrder>> {
-    return httpClient.get<LoanOrder>(`/api/loan/${id}`);
+  getById(id: number, signal?: AbortSignal): Promise<ApiResponse<LoanOrder>> {
+    return httpClient.get<LoanOrder>(`/api/loan/${id}`, { signal });
   },
 
   create(payload: CreateLoanOrderRequest): Promise<ApiResponse<undefined>> {

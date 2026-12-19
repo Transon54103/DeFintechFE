@@ -13,17 +13,19 @@ import { clampPageSize } from '../utils/iamGuards';
 export const usersApi = {
   getList(
     pageNumber = 1,
-    pageSize = 20
+    pageSize = 20,
+    signal?: AbortSignal
   ): Promise<ApiResponse<PaginationResponse<UserSummary>>> {
     const safePage = Math.max(1, Math.floor(pageNumber));
     const safeSize = clampPageSize(pageSize);
     return httpClient.get<PaginationResponse<UserSummary>>(
-      `/api/users?pageNumber=${safePage}&pageSize=${safeSize}`
+      `/api/users?pageNumber=${safePage}&pageSize=${safeSize}`,
+      { signal }
     );
   },
 
-  getById(id: number): Promise<ApiResponse<UserDetail>> {
-    return httpClient.get<UserDetail>(`/api/users/${id}`);
+  getById(id: number, signal?: AbortSignal): Promise<ApiResponse<UserDetail>> {
+    return httpClient.get<UserDetail>(`/api/users/${id}`, { signal });
   },
 
   create(payload: CreateUserRequest): Promise<ApiResponse<UserDetail>> {

@@ -1,4 +1,4 @@
-# Implementation Plan: DeFintechService Frontend Live API Integration — V1
+# Implementation Plan: DeFintechService Frontend (V1 Live API + V2 Hooks & Query Architecture)
 
 Source specs:
 - [spec/capability-map.md](../spec/capability-map.md)
@@ -59,41 +59,91 @@ Task 1: Router, Vitest & Canonical API Types (src/types/api.ts)
 ## Task List
 
 ### Phase 1: Foundation & Authentication (`auth-client`)
-- [ ] Task 1: Cài đặt `react-router-dom`, `vitest` và định nghĩa toàn bộ hợp đồng kiểu dữ liệu `src/types/api.ts`
-- [ ] Task 2: Xây dựng `httpClient` hỗ trợ `ApiResponse<T>`, `204 No Content` và Single-flight Refresh Token Mutex
-- [ ] Task 3: Xây dựng `AuthContext`, bộ kiểm tra quyền RBAC và màn hình Đăng nhập `/login`
-- [ ] Task 4: Lắp ráp khung định tuyến bảo vệ (`ProtectedRoute`), Topbar theo quyền và Modal Đổi mật khẩu
+- [x] Task 1: Cài đặt `react-router-dom`, `vitest` và định nghĩa toàn bộ hợp đồng kiểu dữ liệu `src/types/api.ts`
+- [x] Task 2: Xây dựng `httpClient` hỗ trợ `ApiResponse<T>`, `204 No Content` và Single-flight Refresh Token Mutex
+- [x] Task 3: Xây dựng `AuthContext`, bộ kiểm tra quyền RBAC và màn hình Đăng nhập `/login`
+- [x] Task 4: Lắp ráp khung định tuyến bảo vệ (`ProtectedRoute`), Topbar theo quyền và Modal Đổi mật khẩu
 
 ### Checkpoint 1: Foundation (`auth-client`)
-- [ ] Tất cả unit test HTTP Client, Refresh Mutex và RBAC pass (`npm test -- --run`)
-- [ ] Build sản phẩm sạch (`npm run build`)
-- [ ] Luồng `/login` → chuyển hướng theo quyền → Đổi mật khẩu / Đăng xuất hoạt động trọn vẹn
+- [x] Tất cả unit test HTTP Client, Refresh Mutex và RBAC pass (`npm test -- --run`)
+- [x] Build sản phẩm sạch (`npm run build`)
+- [x] Luồng `/login` → chuyển hướng theo quyền → Đổi mật khẩu / Đăng xuất đã hoàn thiện (sau V1 đã hợp nhất 3 theme cũ thành 1 theme VietCredit Crimson có Light/Dark mode + ảnh nền `/login`)
 
 ### Phase 2: Loan Operations (`loan-management`)
-- [ ] Task 5: Xây dựng `loanApi` (`/api/loan`) và mở rộng `ResultBadge` hỗ trợ `MANUAL`, `ERROR`
-- [ ] Task 6: Nâng cấp màn hình `/loans` kết nối Live API (Tạo đơn kèm `term`, Xóa đơn `204`, ẩn/hiện theo `loan:*`)
+- [x] Task 5: Xây dựng `loanApi` (`/api/loan`) và mở rộng `ResultBadge` hỗ trợ `MANUAL`, `ERROR`
+- [x] Task 6: Nâng cấp màn hình `/loans` kết nối Live API (Tạo đơn kèm `term`, Xóa đơn `204`, ẩn/hiện theo `loan:*`; bổ sung sort `created_on` ở commit `e4ea760`)
 
 ### Checkpoint 2: Loan Operations (`loan-management`)
-- [ ] Unit test `loanApi` pass và `npm run build` sạch
-- [ ] Tạo đơn vay (`Pending` chờ Hangfire), xem chi tiết và xóa đơn vay (`204`) hoạt động đúng phân quyền
+- [x] Unit test `loanApi` pass và `npm run build` sạch
+- [x] Code & giao diện tạo đơn vay (`Pending` chờ Hangfire), xem chi tiết và xóa đơn vay (`204`) đã hoàn tất *(chờ test E2E cùng Backend thật khi bật server)*
 
 ### Phase 3: DE Check Settings (`de-settings`)
-- [ ] Task 7: Xây dựng `settingsApi` và bộ Serializer PascalCase (`NodeName`, `Rules`) + JSON 2 lớp
-- [ ] Task 8: Kết nối trang `/settings` với `GET /api/settings`, `/nodes`, `PUT /api/settings/{key}` và chế độ Read-only RBAC
+- [x] Task 7: Xây dựng `settingsApi` và bộ Serializer PascalCase (`NodeName`, `Rules`) + JSON 2 lớp
+- [x] Task 8: Kết nối trang `/settings` với `GET /api/settings`, `/nodes`, `PUT /api/settings/{key}` và chế độ Read-only RBAC
 
 ### Checkpoint 3: DE Check Settings (`de-settings`)
-- [ ] Unit test `settingsSerializer` pass (không lỗi chữ thường `nodeName`, không double-escape Matrix)
-- [ ] Cập nhật `DeCheckFlow` và `DeCheckRuleConfig` thành công, xóa bỏ hoàn toàn file mock `deFintechApi.ts` cũ
+- [x] Unit test `settingsSerializer` pass (không lỗi chữ thường `nodeName`, không double-escape Matrix)
+- [x] Đã xóa bỏ hoàn toàn file mock `src/services/deFintechApi.ts`; Matrix Builder hỗ trợ nhãn gợi nhớ cục bộ & modal xác nhận ghi đè
 
 ### Phase 4: User & Role Administration (`iam-admin`)
-- [ ] Task 9: Xây dựng `usersApi`, `rolesApi` và các hàm kiểm tra bảo vệ Role `Admin` / chống tự khóa tài khoản
-- [ ] Task 10: Xây dựng màn hình Quản lý Người dùng `/users` có phân trang server, khóa/mở khóa và gán Role
-- [ ] Task 11: Xây dựng màn hình Quản lý Vai trò & Ma trận Quyền `/roles` có bảo vệ Role hệ thống `Admin`
+- [x] Task 9: Xây dựng `usersApi`, `rolesApi` và các hàm kiểm tra bảo vệ Role `Admin` / chống tự khóa tài khoản
+- [x] Task 10: Xây dựng màn hình Quản lý Người dùng `/users` có phân trang server, khóa/mở khóa và gán Role
+- [x] Task 11: Xây dựng màn hình Quản lý Vai trò & Ma trận Quyền `/roles` có bảo vệ Role hệ thống `Admin`
 
 ### Checkpoint 4: Complete (All V1 Specs)
-- [ ] Toàn bộ test suite (`npm test -- --run`) và production build (`npm run build`) đạt 100%
-- [ ] Đối chiếu đạt toàn bộ Success Criteria của cả 4 file `spec/SPEC-*.md`
-- [ ] Sẵn sàng nghiệm thu cùng người dùng
+- [x] Toàn bộ test suite (`npm test -- --run`: 6/6 files, 18/18 tests) và production build (`npm run build`) đạt 100%
+- [x] Code cả 4 phân hệ (`auth-client`, `loan-management`, `de-settings`, `iam-admin`) đã hoàn tất và đồng bộ `requestId`
+- [ ] Smoke test E2E trực tiếp với `.NET 8 Backend` đang chạy cho cả 4 phân hệ
+
+---
+
+## V2 Plan: Scalable Hooks, Context & TanStack Query Architecture
+
+### V2 Architecture Decisions
+1. **Giữ `httpClient.ts` (`fetch`) — KHÔNG thêm Axios:** `httpClient.ts` đã xử lý đủ Bearer token, Single-flight Refresh Mutex, `204 No Content`, `ApiError`, và `AbortSignal`. Chỉ cân nhắc Axios nếu sau này cần progress bar upload/download file lớn hoặc chuẩn hóa convention toàn công ty.
+2. **Dùng TanStack Query (`@tanstack/react-query`) — KHÔNG thêm Redux thuần:** Ứng dụng thiên về server-state (`loans`, `users`, `roles`, `settings`). TanStack Query giải quyết trực tiếp cache, dedupe, hủy request qua `signal`, `invalidateQueries`, và polling Hangfire (`refetchInterval` tự dừng khi tab ẩn) với lượng code ít nhất. *(Không cài song song với RTK Query.)*
+3. **Tách Context nhỏ theo tần suất thay đổi:** Giữ riêng `AuthContext` và `ThemeContext`; thêm `ToastContext` (`useToast()`) để bỏ prop-drill `onNotify` từ `App.tsx`.
+4. **Chuẩn hóa Hooks dùng chung (`src/hooks/`):** Gom `useEscapeKey`, `useBodyScrollLock`, `useUnsavedChanges`, `usePagination`, `useDebounce`, `useCopyToClipboard` và helper `src/utils/errors.ts` (`getErrorMessage(err)`).
+
+### V2 Dependency Graph
+
+```text
+Task 12: utils/errors.ts + context/ToastContext.tsx (useToast)
+  │
+  └──► Task 13: @tanstack/react-query setup + queryKeys.ts + useCopyToClipboard
+         │
+         ├──► Task 14: Refactor /loans (useQuery/useMutation + useDebounce + Hangfire polling)
+         ├──► Task 15: Refactor /users & /roles (useQuery/useMutation + usePagination)
+         └──► Task 16: Refactor /settings (useQuery/useMutation + useUnsavedChanges)
+                │
+                └──► Task 17: useEscapeKey + useBodyScrollLock across all Modals/Drawers
+                       └──► Task 18: Cleanup stale test label & backlog polish (F1, F6, PRODUCT.md)
+```
+
+### Phase 5: V2 Foundation (`hooks` & `query`)
+- [x] Task 12: Tạo `src/utils/errors.ts` và `ToastContext` (`useToast()`), bỏ prop-drill `onNotify` khỏi `App.tsx` (kèm cải thiện toast lỗi `F16`)
+- [x] Task 13: Cài đặt `@tanstack/react-query`, cấu hình `QueryClientProvider`, `src/api/queryKeys.ts` và `useCopyToClipboard` (fallback non-HTTPS `F4`)
+
+### Checkpoint 5: V2 Foundation
+- [x] Tests pass (`npm test -- --run`) và `npm run build` sạch
+- [x] `AuthContext`, `ThemeContext`, `ToastContext` tách biệt, `QueryClientProvider` sẵn sàng ở `main.tsx` (và tự `queryClient.clear()` khi đăng xuất/hết phiên)
+
+### Phase 6: V2 Server-State Migration (Vertical Slices)
+- [x] Task 14: Refactor `/loans` sang `useQuery` / `useMutation`, `useDebounce` và auto-polling khi còn đơn `Pending`/`Processing`
+- [x] Task 15: Refactor `/users` và `/roles` sang `useQuery` / `useMutation` và `usePagination`
+- [x] Task 16: Refactor `/settings` sang `useQuery` / `useMutation` và `useUnsavedChanges` (`F10`)
+
+### Checkpoint 6: V2 Server-State Migration
+- [x] Cả 4 phân hệ đều dùng TanStack Query (tự động hủy request qua `AbortSignal`, invalidate cache đúng sau mutation)
+- [x] Tests pass và build sạch, không còn boilerplate `loading/loadError` trùng lặp
+
+### Phase 7: V2 Shared Overlay Hooks & Cleanup
+- [x] Task 17: Tạo `useEscapeKey` + `useBodyScrollLock` và áp dụng đồng bộ cho mọi Modal/Drawer (`Loans`, `Users`, `Roles`, `Matrix`, `ChangePasswordModal` — `F12`)
+- [x] Task 18: Đồng bộ tiêu đề & payload test `tests/loanApi.test.ts` (`request_Id` → `requestId`), `PRODUCT.md`, xử lý `F6` (đồng bộ đếm `Chưa có kết quả` trên `/loans`), và ghi nhận `F1` (`ResultSteps` chưa có trong API contract)
+
+### Checkpoint 7: V2 Complete
+- [x] Toàn bộ test suite (`npm test -- --run`: 9/9 files, 23/23 tests) và `npm run build` pass 100%
+- [ ] Smoke test E2E trực tiếp với `.NET 8 Backend` đang chạy (polling, unsaved guard, modal Escape)
 
 ## Risks and Mitigations
 

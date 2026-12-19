@@ -28,15 +28,15 @@ Khác với các trang quản trị cấu hình cố định theo từng biểu 
 ## Operating Context
 
 - Công cụ Backoffice / Admin nội bộ của VietCredit, sử dụng chủ yếu trên trình duyệt máy tính để bàn (Desktop) trong ca làm việc vận hành tín dụng và kiểm thử kỹ thuật, đồng thời hỗ trợ hiển thị đáp ứng (responsive) để tra cứu nhanh trên tablet hoặc điện thoại khi cần.
-- Tương tác trực tiếp với dịch vụ Backend `.NET` (`DeFintechService` — `LoanController`, `DeCheckService.DeCheckV2`, `DeCheckSetting`) hoặc chạy độc lập qua bộ mô phỏng `DeCheckV2` cục bộ tích hợp sẵn trên trình duyệt.
+- **Tương tác trực tiếp với dịch vụ Backend `.NET 8` (`DeFintechService`)** qua tầng Live API (`src/api/*`) với xác thực JWT + Refresh Token Rotation (Single-flight Mutex), đồng bộ cache/polling bằng **TanStack Query**.
 
 ## Capabilities and Constraints
 
-- **Quản lý & Thao tác Khoản vay (`/api/Loan`):**
-  - Danh sách khoản vay (`GET /api/Loan`), lọc theo `Status` (`0: Pending`, `1: Processing`, `2: Finishing`), `ApprovalResult` (`0: INIT`, `1: APPROVE`, `2: REJECT`, `3: CONTRACT_INT_FAIL`) và tìm kiếm theo `RequestId`, `FullName`, `Id`.
-  - Tạo mới khoản vay (`POST /api/Loan` với `LoanOrderCreateDto`: `requestId`, `cicScore`, `fullName`, `loanAmount`).
-  - Xem chi tiết hồ sơ (`GET /api/Loan/{Id}`) kèm lịch sử thực thi tuần tự `ResultSteps`.
-  - `PUT /api/Loan/{id}` và `DELETE /api/Loan/{id}` hiện là stub ở Backend (chưa triển khai).
+- **Quản lý & Thao tác Khoản vay (`/api/loan`):**
+  - Danh sách khoản vay (`GET /api/loan`), lọc theo `Status` (`0: Pending`, `1: Processing`, `2: Finishing`), `ApprovalResult` (`INIT`, `APPROVE`, `REJECT`, `MANUAL`, `CONTRACT_INT_FAIL`, `ERROR`), tìm kiếm theo `requestId`, `fullName`, `id`, và tự động polling mỗi 15 giây khi còn đơn `Pending`/`Processing`.
+  - Tạo mới khoản vay (`POST /api/loan` với `CreateLoanOrderRequest`: `requestId`, `cicScore`, `fullName`, `loanAmount`, `term`).
+  - Xem chi tiết hồ sơ (`GET /api/loan/{id}`) và xóa đơn (`DELETE /api/loan/{id}` trả `204 No Content`, yêu cầu quyền `loan:delete`).
+  - *Lưu ý:* Trường `ResultSteps` hiện chưa có trong hợp đồng trả về `GET /api/loan/{id}` ở `FRONTEND-API-GUIDE.md`.
 - **Quản lý Luồng Phê duyệt (`DeCheckSetting.DeCheckFlow`):**
   - Chuỗi JSON mảng `string[]` quy định danh sách và thứ tự chạy tuần tự các `IDeCheckNode`; bất kỳ Node nào trả về `REJECT` sẽ dừng luồng ngay lập tức, tất cả `APPROVE` sẽ chuyển sang khởi tạo `LoanContract`.
   - Hỗ trợ thêm Node (từ danh mục cài sẵn hoặc nhập `NodeName` mới, không trùng lặp), kéo-thả / đổi thứ tự bước, và gỡ Node khỏi Flow mà vẫn bảo toàn dữ liệu `Rules` của Node đó trong `DeCheckRuleConfig`.
@@ -45,9 +45,10 @@ Khác với các trang quản trị cấu hình cố định theo từng biểu 
   - Hỗ trợ thêm/sửa/xóa cặp `Rule Key` – `Rule Value` động cho mọi Node, cảnh báo khi xóa tham số bắt buộc (`CheckScoreCIC.MinCICScore`, `CheckMatrixLoanPackage.LoanPackage`), kiểm tra kiểu dữ liệu hợp lệ và chống double-escape khi đóng gói JSON payload.
   - Công cụ tạo Matrix JSON không khóa cứng tên chiều hay đơn vị: cho phép thêm/bớt số cột điều kiện tùy ý (`Từ_Đến` hoặc `Giá trị` đơn), nhập danh sách `Options` trả về, nhập ngược từ chuỗi JSON có sẵn, xuất chuỗi JSON escaped hoặc gán trực tiếp vào bất kỳ `NodeName.RuleKey` nào.
 - **Chuẩn giao tiếp API bắt buộc:** Mọi phản hồi từ `LoanController` tuân thủ cấu trúc bọc `ApiResponse<T>` (`statusCode`, `success`, `message`, `data`).
-- **Các quyết định mở (chưa chốt):**
-  - Cơ chế xác thực người dùng (SSO / phân quyền Role), quy trình phê duyệt cấu hình 2 lớp (Maker–Checker) và lưu vết lịch sử phiên bản cấu hình (`Audit Log`) sẽ được quyết định ở các giai đoạn mở rộng tiếp theo.
-  - Đường dẫn endpoint chính thức ở Backend để đọc/ghi trực tiếp bảng `DeCheckSetting` trên môi trường Production cần đồng bộ khi Backend hoàn thiện API Setting.
+- **Xác thực & Phân quyền IAM (`/api/auth`, `/api/users`, `/api/roles`):**
+  - Đăng nhập JWT + Refresh Token Rotation, đổi mật khẩu, đăng xuất và phân quyền RBAC theo mảng `permissions` (`loan:*`, `settings:*`, `users:*`, `roles:*`).
+  - Quản lý User có phân trang phía server (`/users`) và Ma trận quyền Role (`/roles`) có khóa bảo vệ Role hệ thống `Admin`.
+- **Chủ đề giao diện:** 1 theme thống nhất **VietCredit Crimson** hỗ trợ chuyển đổi **Light / Dark mode** đồng bộ giữa `/login` và khu vực quản trị.
 
 ## Brand Commitments
 
@@ -57,9 +58,9 @@ Khác với các trang quản trị cấu hình cố định theo từng biểu 
 
 ## Evidence on Hand
 
-- Đặc tả nghiệp vụ và hợp đồng API Client: `client-ui-spec.md`.
-- Logo thương hiệu VietCredit: `logo/logo_vietcredit.jpg`.
-- Ứng dụng Web Client hiện hữu (React + TypeScript + Vite) kèm dữ liệu mẫu mô phỏng luồng `DeCheckV2` trong `src/services/deFintechApi.ts` và bộ xử lý ma trận động trong `src/services/matrixEngine.ts`.
+- Đặc tả nghiệp vụ và hợp đồng API Client: `FRONTEND-API-GUIDE.md`, `client-ui-spec.md`, và thư mục `spec/`.
+- Tài sản nhận diện: `logo/logo_vietcredit.jpg` (đồng bộ tại `public/logo_vietcredit.jpg`) và nền đăng nhập `public/login-bg.png`.
+- Ứng dụng Web Client hiện hữu (React + TypeScript + Vite + TanStack Query) kèm tầng API live (`src/api/*`), bộ hooks dùng chung (`src/hooks/*`), và bộ xử lý ma trận động (`src/services/matrixEngine.ts`).
 - Không tự bịa đặt số liệu thống kê kinh doanh thực tế, cam kết lãi suất thương mại hay thông tin khách hàng thật ngoài dữ liệu kiểm thử.
 
 ## Product Principles

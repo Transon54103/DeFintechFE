@@ -17,14 +17,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { DeCheckRuleItem } from '../types/api';
+import type { DeCheckRuleItem } from '../../types/api';
 import {
   SYSTEM_NODE_DESCRIPTIONS,
   buildUpdateFlowPayload,
   settingsApi,
   validateDeCheckFlowNodes,
-} from '../api/settingsApi';
-import { ApiError } from '../api/httpClient';
+} from '../../api/settingsApi';
+import { ApiError } from '../../api/httpClient';
 
 interface DeCheckFlowEditorProps {
   flow: string[];
@@ -33,6 +33,7 @@ interface DeCheckFlowEditorProps {
   canWrite: boolean;
   onFlowSaved: (nextFlow: string[]) => void;
   onEditNodeRules: (nodeName: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -43,6 +44,7 @@ export const DeCheckFlowEditor: React.FC<DeCheckFlowEditorProps> = ({
   canWrite,
   onFlowSaved,
   onEditNodeRules,
+  onDirtyChange,
   onNotify,
 }) => {
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -63,6 +65,13 @@ export const DeCheckFlowEditor: React.FC<DeCheckFlowEditorProps> = ({
   const [nodeToDelete, setNodeToDelete] = useState<string | null>(null);
 
   const activeList = isEditing ? draftFlow : flow;
+  const isDirty =
+    isEditing && JSON.stringify(draftFlow) !== JSON.stringify(flow);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
     const clearDrag = () => {

@@ -9,7 +9,7 @@ import { httpClient } from './httpClient';
 import {
   isMatrixDictionaryString,
   normalizeMatrixJsonString,
-} from '../services/matrixEngine';
+} from '../features/settings/matrixEngine';
 
 export const SYSTEM_NODE_DESCRIPTIONS: Record<string, SystemNodeDefinition> = {
   CheckScoreCIC: {
@@ -127,16 +127,16 @@ export function buildUpdateRuleConfigPayload(
 }
 
 export const settingsApi = {
-  getAll(): Promise<ApiResponse<DeCheckSetting[]>> {
-    return httpClient.get<DeCheckSetting[]>('/api/settings');
+  getAll(signal?: AbortSignal): Promise<ApiResponse<DeCheckSetting[]>> {
+    return httpClient.get<DeCheckSetting[]>('/api/settings', { signal });
   },
 
-  getRegisteredNodes(): Promise<ApiResponse<string[]>> {
-    return httpClient.get<string[]>('/api/settings/nodes');
+  getRegisteredNodes(signal?: AbortSignal): Promise<ApiResponse<string[]>> {
+    return httpClient.get<string[]>('/api/settings/nodes', { signal });
   },
 
-  getActiveFlow(): Promise<ApiResponse<DeCheckSetting>> {
-    return httpClient.get<DeCheckSetting>('/api/settings/flow');
+  getActiveFlow(signal?: AbortSignal): Promise<ApiResponse<DeCheckSetting>> {
+    return httpClient.get<DeCheckSetting>('/api/settings/flow', { signal });
   },
 
   updateSetting(

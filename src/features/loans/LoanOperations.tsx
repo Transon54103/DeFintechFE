@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ChevronRight,
@@ -16,10 +17,15 @@ import {
   LoanStatus,
   type CreateLoanOrderRequest,
   type LoanOrder,
-} from '../types/api';
-import { loanApi } from '../api/loanApi';
-import { ApiError } from '../api/httpClient';
-import { useAuth } from '../context/AuthContext';
+} from '../../types/api';
+import { loanApi } from '../../api/loanApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { useDebounce } from '../../hooks/useDebounce';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { getErrorMessage } from '../../utils/errors';
 import {
   CicScoreBadge,
   FilterDropdown,
@@ -27,10 +33,6 @@ import {
   StatusBadge,
   type FilterOption,
 } from './BadgesAndSelect';
-
-interface LoanOperationsProps {
-  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
-}
 
 function formatCurrencyVND(amount?: number): string {
   if (amount === undefined || amount === null || Number.isNaN(amount)) {
@@ -71,28 +73,23 @@ function generateNextRequestId(existingCount: number): string {
   return `REQ-${y}${m}${day}-${seq}`;
 }
 
-export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
+export const LoanOperations: React.FC = () => {
   const { hasPermission } = useAuth();
+  const { notify } = useToast();
+  const queryClient = useQueryClient();
   const canWrite = hasPermission('loan:write');
   const canDelete = hasPermission('loan:delete');
 
-  const [loans, setLoans] = useState<LoanOrder[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const debouncedSearchQuery = useDebounce(searchQuery, 200);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [resultFilter, setResultFilter] = useState<string>('ALL');
 
   // Detail Drawer state
   const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
-  const [selectedLoanDetail, setSelectedLoanDetail] =
-    useState<LoanOrder | null>(null);
-  const [detailLoading, setDetailLoading] = useState<boolean>(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
 
   // Create Modal state
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
-  const [submitting, setSubmitting] = useState<boolean>(false);
   const [formRequestId, setFormRequestId] = useState<string>('');
   const [formFullName, setFormFullName] = useState<string>('');
   const [formCicScore, setFormCicScore] = useState<string>('720');
@@ -102,80 +99,107 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
 
   // Delete confirmation state
   const [loanToDelete, setLoanToDelete] = useState<LoanOrder | null>(null);
-  const [deleting, setDeleting] = useState<boolean>(false);
 
-  const loadLoans = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const res = await loanApi.getAll();
-      setLoans(res.data ?? []);
-    } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? `Không thể kết nối tới GET /api/loan (${err.message}).`
-            : 'Không thể tải danh sách đơn vay từ máy chủ.';
-      setLoadError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadLoans();
-  }, [loadLoans]);
-
-  // Lock background scroll while modal or drawer is open
-  useEffect(() => {
-    const hasOverlay =
-      isCreateOpen || selectedLoanId !== null || loanToDelete !== null;
-    if (!hasOverlay) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isCreateOpen, selectedLoanId, loanToDelete]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (loanToDelete && !deleting) setLoanToDelete(null);
-        else if (isCreateOpen && !submitting) setIsCreateOpen(false);
-        else if (selectedLoanId !== null) {
-          setSelectedLoanId(null);
-          setSelectedLoanDetail(null);
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCreateOpen, submitting, selectedLoanId, loanToDelete, deleting]);
-
-  const openDetail = async (id: number) => {
-    setSelectedLoanId(id);
-    setDetailLoading(true);
-    setDetailError(null);
-    try {
-      const res = await loanApi.getById(id);
-      if (res.data) {
-        setSelectedLoanDetail(res.data);
-      } else {
-        setDetailError(`Không tìm thấy đơn vay #${id}.`);
-      }
-    } catch (err) {
-      setDetailError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? `Không thể tải GET /api/loan/${id}: ${err.message}`
-            : 'Lỗi kết nối khi tải chi tiết đơn vay.'
+  const loansQuery = useQuery({
+    queryKey: queryKeys.loans.list(),
+    queryFn: async ({ signal }) => {
+      const res = await loanApi.getAll(signal);
+      return res.data ?? [];
+    },
+    // Tự động polling khi còn đơn Pending/Processing chờ Hangfire appraisal-job, dừng khi tab ẩn
+    refetchInterval: (query) => {
+      const list = query.state.data ?? [];
+      const hasPending = list.some(
+        (l) =>
+          l.status === LoanStatus.Pending || l.status === LoanStatus.Processing
       );
-    } finally {
-      setDetailLoading(false);
-    }
+      return hasPending ? 15_000 : false;
+    },
+    refetchIntervalInBackground: false,
+  });
+
+  const loans = loansQuery.data ?? [];
+  const loading = loansQuery.isPending || loansQuery.isFetching;
+  const loadError = loansQuery.error
+    ? getErrorMessage(
+        loansQuery.error,
+        'Không thể tải danh sách đơn vay từ máy chủ.'
+      )
+    : null;
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.loans.detail(selectedLoanId ?? -1),
+    queryFn: async ({ signal }) => {
+      const res = await loanApi.getById(selectedLoanId!, signal);
+      if (!res.data) {
+        throw new Error(`Không tìm thấy đơn vay #${selectedLoanId}.`);
+      }
+      return res.data;
+    },
+    enabled: selectedLoanId !== null,
+  });
+
+  const selectedLoanDetail = detailQuery.data ?? null;
+  const detailLoading = detailQuery.isPending && selectedLoanId !== null;
+  const detailError = detailQuery.error
+    ? getErrorMessage(
+        detailQuery.error,
+        'Lỗi kết nối khi tải chi tiết đơn vay.'
+      )
+    : null;
+
+  const createLoanMutation = useMutation({
+    mutationFn: (dto: CreateLoanOrderRequest) => loanApi.create(dto),
+    onSuccess: async (res, dto) => {
+      notify(
+        'success',
+        res.message ??
+          `Đã tạo đơn ${dto.requestId} (Pending). Hangfire appraisal-job sẽ thẩm định trong vòng 1 phút.`
+      );
+      setIsCreateOpen(false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+    },
+    onError: (err) => {
+      setFormError(getErrorMessage(err, 'Lỗi kết nối POST /api/loan.'));
+    },
+  });
+
+  const deleteLoanMutation = useMutation({
+    mutationFn: (target: LoanOrder) => loanApi.remove(target.id),
+    onSuccess: async (_data, target) => {
+      notify(
+        'success',
+        `Đã xóa đơn vay #${target.id} (${target.requestId}).`
+      );
+      if (selectedLoanId === target.id) {
+        setSelectedLoanId(null);
+      }
+      setLoanToDelete(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+    },
+    onError: (err) => {
+      notify('error', getErrorMessage(err, 'Không thể xóa đơn vay.'));
+    },
+  });
+
+  const submitting = createLoanMutation.isPending;
+  const deleting = deleteLoanMutation.isPending;
+
+  const refreshLoans = () => {
+    void loansQuery.refetch();
+  };
+
+  const hasOverlay =
+    isCreateOpen || selectedLoanId !== null || loanToDelete !== null;
+  useBodyScrollLock(hasOverlay);
+  useEscapeKey(hasOverlay, () => {
+    if (loanToDelete && !deleting) setLoanToDelete(null);
+    else if (isCreateOpen && !submitting) setIsCreateOpen(false);
+    else if (selectedLoanId !== null) setSelectedLoanId(null);
+  });
+
+  const openDetail = (id: number) => {
+    setSelectedLoanId(id);
   };
 
   const openCreateModal = () => {
@@ -199,7 +223,7 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
     const term = Number(formTerm);
 
     if (!reqId) {
-      setFormError('Vui lòng nhập mã yêu cầu (request_Id).');
+      setFormError('Vui lòng nhập mã yêu cầu (requestId).');
       return;
     }
     if (!name) {
@@ -227,60 +251,16 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
       term,
     };
 
-    setSubmitting(true);
-    try {
-      const res = await loanApi.create(dto);
-      onNotify(
-        'success',
-        res.message ??
-        `Đã tạo đơn ${reqId} (Pending). Hangfire appraisal-job sẽ thẩm định trong vòng 1 phút.`
-      );
-      setIsCreateOpen(false);
-      await loadLoans();
-    } catch (err) {
-      setFormError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? `Không thể gọi POST /api/loan (${err.message}).`
-            : 'Lỗi kết nối POST /api/loan.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    createLoanMutation.mutate(dto);
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = () => {
     if (!loanToDelete) return;
-    setDeleting(true);
-    try {
-      await loanApi.remove(loanToDelete.id);
-      onNotify(
-        'success',
-        `Đã xóa đơn vay #${loanToDelete.id} (${loanToDelete.requestId}).`
-      );
-      if (selectedLoanId === loanToDelete.id) {
-        setSelectedLoanId(null);
-        setSelectedLoanDetail(null);
-      }
-      setLoanToDelete(null);
-      await loadLoans();
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Không thể xóa đơn vay.'
-      );
-    } finally {
-      setDeleting(false);
-    }
+    deleteLoanMutation.mutate(loanToDelete);
   };
 
   const filteredLoans = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearchQuery.trim().toLowerCase();
 
     return loans
       .filter((item) => {
@@ -314,22 +294,24 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
           new Date(a.created_on).getTime()
         );
       });
-  }, [loans, searchQuery, statusFilter, resultFilter]);
+  }, [loans, debouncedSearchQuery, statusFilter, resultFilter]);
 
   const summary = useMemo(() => {
     let approved = 0;
     let rejected = 0;
     let pending = 0;
+    let noResult = 0;
     let other = 0;
     for (const l of loans) {
       const r = (l.result ?? '').trim().toUpperCase();
+      if (!r || r === 'INIT') noResult++;
       if (r === 'APPROVE') approved++;
       else if (r === 'REJECT') rejected++;
       else if (l.status === LoanStatus.Pending || l.status === LoanStatus.Processing)
         pending++;
       else other++;
     }
-    return { total: loans.length, approved, rejected, pending, other };
+    return { total: loans.length, approved, rejected, pending, noResult, other };
   }, [loans]);
 
   const statusOptions = useMemo<FilterOption[]>(() => {
@@ -445,7 +427,7 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
           <button
             type="button"
             className="vc-btn vc-btn-secondary"
-            onClick={() => void loadLoans()}
+            onClick={refreshLoans}
             disabled={loading}
           >
             <RefreshCw
@@ -514,8 +496,8 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
               setResultFilter(resultFilter === 'NONE' ? 'ALL' : 'NONE')
             }
           >
-            <span>Chờ Hangfire</span>
-            <strong className="vc-tabular">{summary.pending}</strong>
+            <span>Chưa có kết quả</span>
+            <strong className="vc-tabular">{summary.noResult}</strong>
           </button>
         </div>
 
@@ -524,8 +506,7 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
             <Clock size={15} aria-hidden="true" />
             <span>
               Có <strong className="vc-tabular">{summary.pending}</strong> đơn
-              đang chờ Hangfire quét — bấm <strong>Làm mới</strong> sau vài
-              giây để cập nhật kết quả.
+              đang chờ Hangfire quét — tự động làm mới mỗi 15 giây.
             </span>
           </div>
         )}
@@ -542,7 +523,7 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
               <button
                 type="button"
                 className="vc-btn vc-btn-secondary vc-btn-sm"
-                onClick={() => void loadLoans()}
+                onClick={refreshLoans}
               >
                 <RefreshCw size={13} />
                 Thử tải lại
@@ -985,7 +966,6 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setSelectedLoanId(null);
-              setSelectedLoanDetail(null);
             }
           }}
         >
@@ -1010,7 +990,6 @@ export const LoanOperations: React.FC<LoanOperationsProps> = ({ onNotify }) => {
                 className="vc-icon-btn"
                 onClick={() => {
                   setSelectedLoanId(null);
-                  setSelectedLoanDetail(null);
                 }}
                 aria-label="Đóng chi tiết đơn vay"
               >

@@ -1,27 +1,28 @@
 /* ==========================================================================
-   VietCredit DeFintechService — Design System & Multi-Theme Tokens
-   Phase 3 Audited, Hardened & Polished (Operate Mode + Craft Floor)
+   VietCredit DeFintechService — Design System (Unified Light / Dark Mode)
+   Single Cohesive Brand Theme matching logo_vietcredit.jpg & login-bg.png
    ========================================================================== */
 
 :root,
-[data-theme='vietcredit-light'] {
+[data-theme='light'] {
   --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI',
     sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas,
     monospace;
 
-  /* Brand Crimson derived from logo_vietcredit.jpg */
+  /* Brand Crimson derived from logo_vietcredit.jpg & login-bg.png */
   --vc-brand: #c81e2e;
   --vc-brand-hover: #a91624;
   --vc-brand-active: #8e111d;
+  --vc-brand-text: #b81827;
   --vc-brand-soft: #fdf2f3;
   --vc-brand-border: #f5c2c7;
   --vc-on-brand: #ffffff;
 
-  /* Workspace Surfaces */
-  --vc-bg: #f5f7fa;
+  /* Workspace Surfaces (Light Mode — Clean neutral canvas with subtle crimson accent) */
+  --vc-bg: #f6f7f9;
   --vc-surface: #ffffff;
-  --vc-surface-2: #eef1f6;
+  --vc-surface-2: #eff2f6;
   --vc-surface-hover: #f8fafc;
   --vc-code-bg: #f3f5f9;
 
@@ -40,7 +41,25 @@
   --vc-muted: #4b596e;
   --vc-border: #dce2ec;
   --vc-border-strong: #c3cddb;
-  --vc-focus-ring: rgba(200, 30, 46, 0.28);
+  --vc-focus: #2563eb;
+  --vc-focus-ring: rgba(37, 99, 235, 0.22);
+
+  /* Login Stage Scrim & Hero Ink */
+  --vc-login-img-filter: saturate(1) brightness(1);
+  --vc-login-scrim: linear-gradient(
+    108deg,
+    rgba(138, 12, 24, 0.42) 0%,
+    rgba(180, 18, 34, 0.14) 42%,
+    rgba(255, 255, 255, 0.12) 72%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  --vc-login-hero-fg: #ffffff;
+  --vc-login-hero-sub: rgba(255, 245, 246, 0.92);
+  --vc-login-card-bg: rgba(255, 255, 255, 0.96);
+  --vc-login-card-border: rgba(255, 255, 255, 0.85);
+  --vc-login-toggle-bg: rgba(255, 255, 255, 0.92);
+  --vc-login-toggle-fg: #0f172a;
+  --vc-login-toggle-border: rgba(200, 30, 46, 0.22);
 
   /* Semantic Status Tokens */
   --vc-success-fg: #065f46;
@@ -89,75 +108,54 @@
   --vc-radius-lg: 12px;
 }
 
-/* Theme 2: Executive Banking Navy + VietCredit Crimson */
-[data-theme='vietcredit-navy'] {
+/* Unified Dark Mode — Obsidian Slate + VietCredit Crimson (WCAG AA tuned) */
+[data-theme='dark'] {
   --vc-brand: #c81e2e;
-  --vc-brand-hover: #ad1725;
-  --vc-brand-active: #91121e;
-  --vc-brand-soft: #fef2f3;
-  --vc-brand-border: #f4c1c6;
+  --vc-brand-hover: #a91624;
+  --vc-brand-active: #8e111d;
+  --vc-brand-text: #ff7a85;
+  --vc-brand-soft: rgba(224, 46, 61, 0.16);
+  --vc-brand-border: rgba(255, 122, 133, 0.42);
   --vc-on-brand: #ffffff;
 
-  --vc-bg: #f1f5f9;
-  --vc-surface: #ffffff;
-  --vc-surface-2: #e7edf5;
-  --vc-surface-hover: #f8fafc;
-  --vc-code-bg: #0f172a;
+  --vc-bg: #0c0f16;
+  --vc-surface: #141923;
+  --vc-surface-2: #1b2230;
+  --vc-surface-hover: #212a3b;
+  --vc-code-bg: #0d121c;
 
-  --vc-topbar-bg: #0b1629;
-  --vc-topbar-fg: #f8fafc;
-  --vc-topbar-muted: #cbd5e1;
-  --vc-topbar-border: #1e293b;
-  --vc-topbar-pill-bg: rgba(255, 255, 255, 0.08);
-  --vc-topbar-pill-active-bg: #c81e2e;
-  --vc-topbar-pill-active-fg: #ffffff;
-
-  --vc-fg: #0f172a;
-  --vc-fg-secondary: #1e293b;
-  --vc-muted: #475569;
-  --vc-border: #cfd8e3;
-  --vc-border-strong: #b0bfd0;
-  --vc-focus-ring: rgba(200, 30, 46, 0.3);
-
-  --vc-danger-solid: #be123c;
-  --vc-danger-solid-hover: #9f1239;
-  --vc-on-danger-solid: #ffffff;
-}
-
-[data-theme='vietcredit-navy'] .vc-code-block {
-  color: #e2e8f0;
-  border-color: #1e293b;
-}
-
-/* Theme 3: Midnight Risk Ops (Dark Mode for Credit/Risk Operations) */
-[data-theme='vietcredit-dark'] {
-  --vc-brand: #e02e3d;
-  --vc-brand-hover: #f03e4d;
-  --vc-brand-active: #c81e2e;
-  --vc-brand-soft: rgba(224, 46, 61, 0.15);
-  --vc-brand-border: rgba(224, 46, 61, 0.4);
-  --vc-on-brand: #ffffff;
-
-  --vc-bg: #090d16;
-  --vc-surface: #111827;
-  --vc-surface-2: #192234;
-  --vc-surface-hover: #1e293b;
-  --vc-code-bg: #0b101b;
-
-  --vc-topbar-bg: #0d1320;
+  --vc-topbar-bg: #111620;
   --vc-topbar-fg: #f8fafc;
   --vc-topbar-muted: #94a3b8;
-  --vc-topbar-border: #1f2a3d;
-  --vc-topbar-pill-bg: #172032;
+  --vc-topbar-border: #232c3d;
+  --vc-topbar-pill-bg: #1a2230;
   --vc-topbar-pill-active-bg: rgba(224, 46, 61, 0.2);
-  --vc-topbar-pill-active-fg: #ff8a93;
+  --vc-topbar-pill-active-fg: #ff949c;
 
   --vc-fg: #f1f5f9;
   --vc-fg-secondary: #cbd5e1;
   --vc-muted: #94a3b8;
-  --vc-border: #243045;
-  --vc-border-strong: #354560;
-  --vc-focus-ring: rgba(224, 46, 61, 0.42);
+  --vc-border: #263145;
+  --vc-border-strong: #374560;
+  --vc-focus: #60a5fa;
+  --vc-focus-ring: rgba(96, 165, 250, 0.32);
+
+  /* Login Stage Scrim & Hero Ink (Dark Mode) */
+  --vc-login-img-filter: saturate(0.95) brightness(0.68) contrast(1.06);
+  --vc-login-scrim: linear-gradient(
+    112deg,
+    rgba(16, 7, 11, 0.68) 0%,
+    rgba(24, 9, 14, 0.50) 44%,
+    rgba(10, 14, 22, 0.68) 76%,
+    rgba(9, 12, 20, 0.82) 100%
+  );
+  --vc-login-hero-fg: #f8fafc;
+  --vc-login-hero-sub: rgba(241, 245, 249, 0.86);
+  --vc-login-card-bg: rgba(20, 25, 35, 0.94);
+  --vc-login-card-border: rgba(255, 255, 255, 0.12);
+  --vc-login-toggle-bg: rgba(20, 25, 35, 0.88);
+  --vc-login-toggle-fg: #f8fafc;
+  --vc-login-toggle-border: rgba(255, 255, 255, 0.16);
 
   --vc-success-fg: #a7f3d0;
   --vc-success-bg: rgba(16, 185, 129, 0.14);
@@ -273,7 +271,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--vc-brand);
+  outline: 2px solid var(--vc-focus);
   outline-offset: 2px;
 }
 
@@ -422,8 +420,7 @@ button:disabled {
   background-color: rgba(0, 0, 0, 0.08);
 }
 
-[data-theme='vietcredit-navy'] .vc-nav-counter,
-[data-theme='vietcredit-dark'] .vc-nav-counter {
+[data-theme='dark'] .vc-nav-counter {
   background-color: rgba(255, 255, 255, 0.16);
 }
 
@@ -590,7 +587,7 @@ button:disabled {
 }
 
 .vc-subtab.is-active {
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
   border-bottom-color: var(--vc-brand);
 }
 
@@ -790,7 +787,7 @@ button:disabled {
 .vc-select:focus,
 .vc-textarea:focus {
   outline: none;
-  border-color: var(--vc-brand);
+  border-color: var(--vc-focus);
   box-shadow: 0 0 0 3px var(--vc-focus-ring);
 }
 
@@ -826,7 +823,7 @@ button:disabled {
   white-space: nowrap;
 }
 
-[data-theme='vietcredit-dark'] .vc-badge {
+[data-theme='dark'] .vc-badge {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
@@ -1047,7 +1044,7 @@ button:disabled {
 }
 
 .vc-dropdown.is-open .vc-dropdown-trigger {
-  border-color: var(--vc-brand);
+  border-color: var(--vc-focus);
   box-shadow: 0 0 0 3px var(--vc-focus-ring);
 }
 
@@ -1084,7 +1081,7 @@ button:disabled {
 
 .vc-dropdown-chevron.is-rotated {
   transform: rotate(180deg);
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
 }
 
 .vc-dropdown-menu {
@@ -1162,7 +1159,7 @@ button:disabled {
 }
 
 .vc-dropdown-check {
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
 }
 
 .vc-alert {
@@ -2105,7 +2102,7 @@ button:disabled {
   border-radius: var(--vc-radius-sm);
   background-color: var(--vc-brand-soft);
   border: 1px solid var(--vc-brand-border);
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
   font-weight: 700;
   font-size: 0.8125rem;
   white-space: nowrap;
@@ -2277,7 +2274,7 @@ button:disabled {
 }
 
 .vc-accent-icon {
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
 }
 
 /* ==========================================================================
@@ -2371,7 +2368,7 @@ button:disabled {
 }
 
 .vc-flow-tag.is-active {
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
   font-weight: 600;
 }
 
@@ -2485,7 +2482,7 @@ button:disabled {
 
 .vc-mode-pill.is-active {
   background-color: var(--vc-surface);
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
   box-shadow: var(--vc-shadow-sm);
 }
 
@@ -2514,7 +2511,7 @@ button:disabled {
   padding: 0.05rem 0.38rem;
   border-radius: 4px;
   background-color: var(--vc-brand-soft);
-  color: var(--vc-brand);
+  color: var(--vc-brand-text);
   border: 1px solid var(--vc-brand-border);
 }
 
@@ -2561,10 +2558,40 @@ button:disabled {
 
 .vc-pure-col-head {
   display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 185px;
+}
+
+.vc-pure-col-head-top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  min-width: 175px;
+}
+
+.vc-col-alias-input {
+  width: 100%;
+  min-height: 28px;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--vc-fg);
+  background-color: var(--vc-surface);
+  border: 1px dashed var(--vc-border-strong);
+  border-radius: 4px;
+}
+
+.vc-col-alias-input::placeholder {
+  color: var(--vc-muted);
+  font-weight: 400;
+}
+
+.vc-col-alias-input:focus {
+  outline: none;
+  border-style: solid;
+  border-color: var(--vc-focus);
+  box-shadow: 0 0 0 2px var(--vc-focus-ring);
 }
 
 .vc-pure-col-title {
@@ -2642,8 +2669,8 @@ button:disabled {
 .vc-quick-tag-item.is-active,
 .vc-quick-tag-item:hover,
 .vc-sug-opt-btn:hover {
-  border-color: var(--vc-brand);
-  color: var(--vc-brand);
+  border-color: var(--vc-brand-text);
+  color: var(--vc-brand-text);
 }
 
 .vc-range-inputs {
@@ -3058,34 +3085,139 @@ button:disabled {
    Auth Login Page, User Menu, Pagination & IAM Matrix Styles
    ========================================================================== */
 
-.vc-login-shell {
+.vc-login-stage {
+  position: relative;
   min-height: 100vh;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
+  flex-direction: column;
+  overflow: hidden;
   background-color: var(--vc-bg);
+}
+
+.vc-login-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+  filter: var(--vc-login-img-filter);
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  transition: filter 220ms ease;
+}
+
+.vc-login-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--vc-login-scrim);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.vc-login-topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  padding: 1.25rem 1.75rem 0;
+}
+
+.vc-login-theme-btn {
+  background-color: var(--vc-login-toggle-bg);
+  color: var(--vc-login-toggle-fg);
+  border-color: var(--vc-login-toggle-border);
+  box-shadow: var(--vc-shadow-sm);
+}
+
+.vc-login-layout {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1rem 2rem 3rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(360px, 440px);
+  align-items: center;
+  gap: 3.5rem;
+}
+
+.vc-login-showcase {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  max-width: 480px;
+  color: var(--vc-login-hero-fg);
+}
+
+.vc-login-hero-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.vc-login-hero-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
+.vc-login-hero-name {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.vc-login-hero-heading {
+  margin: 0;
+  font-size: 2.35rem;
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+}
+
+.vc-login-hero-desc {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--vc-login-hero-sub);
+  max-width: 42ch;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.22);
+}
+
+.vc-login-card-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .vc-login-card {
   width: 100%;
   max-width: 430px;
-  padding: 2rem;
+  padding: 2.15rem 2rem;
+  background-color: var(--vc-login-card-bg);
+  border-color: var(--vc-login-card-border);
+  backdrop-filter: blur(10px);
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1.35rem;
   box-shadow: var(--vc-shadow-lg);
 }
 
-.vc-login-brand {
+.vc-login-card-head {
   display: flex;
-  align-items: center;
-  gap: 0.9rem;
-}
-
-.vc-login-logo {
-  width: 48px;
-  height: 48px;
+  flex-direction: column;
+  gap: 0.28rem;
 }
 
 .vc-login-title {
@@ -3093,12 +3225,14 @@ button:disabled {
   font-size: 1.35rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  color: var(--vc-fg);
 }
 
 .vc-login-sub {
-  margin: 0.15rem 0 0;
-  font-size: 0.8125rem;
+  margin: 0;
+  font-size: 0.875rem;
   color: var(--vc-muted);
+  text-wrap: pretty;
 }
 
 .vc-login-form {
@@ -3109,8 +3243,68 @@ button:disabled {
 
 .vc-login-submit {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   margin-top: 0.35rem;
+}
+
+.vc-login-footnote {
+  margin: 0;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--vc-border);
+  font-size: 0.78rem;
+  color: var(--vc-muted);
+  text-align: center;
+  text-wrap: pretty;
+}
+
+@media (max-width: 960px) {
+  .vc-login-layout {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+    padding: 0.75rem 1.25rem 2.5rem;
+    align-content: center;
+  }
+
+  .vc-login-showcase {
+    max-width: 520px;
+    margin: 0 auto;
+    text-align: center;
+    align-items: center;
+  }
+
+  .vc-login-hero-heading {
+    font-size: 1.65rem;
+  }
+
+  .vc-login-hero-desc {
+    font-size: 0.9375rem;
+  }
+
+  .vc-login-card-wrap {
+    justify-content: center;
+  }
+
+  .vc-login-card {
+    padding: 1.65rem 1.35rem;
+  }
+
+  .vc-login-theme-btn .vc-util-label {
+    display: inline;
+  }
+}
+
+@media (max-width: 520px) {
+  .vc-login-topbar {
+    padding: 1rem 1rem 0;
+  }
+
+  .vc-login-layout {
+    padding: 1rem 1rem 2rem;
+  }
+
+  .vc-login-hero-desc {
+    display: none;
+  }
 }
 
 .vc-input-icon-wrap {

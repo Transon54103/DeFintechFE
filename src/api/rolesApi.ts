@@ -9,12 +9,16 @@ import type {
 import { httpClient } from './httpClient';
 
 export const rolesApi = {
-  getAll(): Promise<ApiResponse<RoleDetail[]>> {
-    return httpClient.get<RoleDetail[]>('/api/roles');
+  getAll(signal?: AbortSignal): Promise<ApiResponse<RoleDetail[]>> {
+    return httpClient.get<RoleDetail[]>('/api/roles', { signal });
   },
 
-  getSystemPermissions(): Promise<ApiResponse<PermissionItem[]>> {
-    return httpClient.get<PermissionItem[]>('/api/roles/permissions');
+  getSystemPermissions(
+    signal?: AbortSignal
+  ): Promise<ApiResponse<PermissionItem[]>> {
+    return httpClient.get<PermissionItem[]>('/api/roles/permissions', {
+      signal,
+    });
   },
 
   create(payload: CreateRoleRequest): Promise<ApiResponse<RoleDetail>> {

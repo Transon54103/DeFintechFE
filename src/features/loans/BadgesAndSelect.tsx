@@ -4,7 +4,7 @@ import {
   LOAN_STATUS_META,
   type LoanResultCode,
   type LoanStatusCode,
-} from '../types/api';
+} from '../../types/api';
 
 /* ============================================================================
    1. Lifecycle Status Badge (0: Pending, 1: Processing, 2: Finishing)

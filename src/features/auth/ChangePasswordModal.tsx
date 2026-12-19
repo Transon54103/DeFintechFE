@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, KeyRound, Loader2, X } from 'lucide-react';
 import { authApi } from '../../api/authApi';
 import { ApiError } from '../../api/httpClient';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { validateChangePasswordInput } from '../../utils/rbac';
 
 interface ChangePasswordModalProps {
@@ -29,14 +31,10 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
     setError(null);
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose();
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, [isOpen, submitting, onClose]);
+  useBodyScrollLock(isOpen);
+  useEscapeKey(isOpen, () => {
+    if (!submitting) onClose();
+  });
 
   if (!isOpen) return null;
 

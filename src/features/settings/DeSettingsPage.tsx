@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   FileSpreadsheet,
@@ -8,16 +9,19 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { DeCheckRuleItem } from '../types/api';
+import type { DeCheckRuleItem } from '../../types/api';
 import {
   buildUpdateRuleConfigPayload,
   parseDeCheckFlowSetting,
   parseDeCheckRuleConfigSetting,
   settingsApi,
-} from '../api/settingsApi';
-import { ApiError } from '../api/httpClient';
-import { useAuth } from '../context/AuthContext';
-import type { MatrixTargetBinding } from '../services/matrixEngine';
+} from '../../api/settingsApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { getErrorMessage } from '../../utils/errors';
+import type { MatrixTargetBinding } from './matrixEngine';
 import { DeCheckFlowEditor } from './DeCheckFlowEditor';
 import { DeCheckRuleEditor } from './DeCheckRuleEditor';
 import { LoanPackageGenerator } from './LoanPackageGenerator';
@@ -25,26 +29,24 @@ import { LoanPackageGenerator } from './LoanPackageGenerator';
 type DeConfigTab = 'flow' | 'rules' | 'generator';
 const DE_TABS_ORDER: DeConfigTab[] = ['flow', 'rules', 'generator'];
 
-interface DeSettingsPageProps {
-  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
-}
-
-export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
+export const DeSettingsPage: React.FC = () => {
   const { hasPermission } = useAuth();
+  const { notify } = useToast();
+  const queryClient = useQueryClient();
   const canWrite = hasPermission('settings:write');
 
   const [deTab, setDeTab] = useState<DeConfigTab>('flow');
+  const [editorDirty, setEditorDirty] = useState<boolean>(false);
   const tabRefs = useRef<Record<DeConfigTab, HTMLButtonElement | null>>({
     flow: null,
     rules: null,
     generator: null,
   });
 
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [flow, setFlow] = useState<string[]>([]);
-  const [registeredNodes, setRegisteredNodes] = useState<string[]>([]);
-  const [ruleConfig, setRuleConfig] = useState<DeCheckRuleItem[]>([]);
+  const { confirmDiscard } = useUnsavedChanges(
+    editorDirty && canWrite,
+    'Bạn có thay đổi cấu hình DE Check chưa lưu. Chuyển tab sẽ bỏ qua bản nháp hiện tại — bạn có chắc muốn tiếp tục?'
+  );
 
   const [selectedRuleNode, setSelectedRuleNode] =
     useState<string>('CheckScoreCIC');
@@ -52,62 +54,98 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
     MatrixTargetBinding | undefined
   >(undefined);
 
-  const loadSettings = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.settings.bundle(),
+    queryFn: async ({ signal }) => {
       const [settingsRes, nodesRes] = await Promise.all([
-        settingsApi.getAll(),
-        settingsApi.getRegisteredNodes(),
+        settingsApi.getAll(signal),
+        settingsApi.getRegisteredNodes(signal),
       ]);
-
       const settingsList = settingsRes.data ?? [];
       const flowItem = settingsList.find((s) => s.settingKey === 'DeCheckFlow');
       const rulesItem = settingsList.find(
         (s) => s.settingKey === 'DeCheckRuleConfig'
       );
+      return {
+        flow: parseDeCheckFlowSetting(flowItem?.settingValue),
+        ruleConfig: parseDeCheckRuleConfigSetting(rulesItem?.settingValue),
+        registeredNodes: nodesRes.data ?? [],
+      };
+    },
+  });
 
-      const parsedFlow = parseDeCheckFlowSetting(flowItem?.settingValue);
-      const parsedRules = parseDeCheckRuleConfigSetting(rulesItem?.settingValue);
-      const nodes = nodesRes.data ?? [];
-
-      setFlow(parsedFlow);
-      setRuleConfig(parsedRules);
-      setRegisteredNodes(nodes);
-
-      if (parsedFlow.length > 0) {
-        setSelectedRuleNode(parsedFlow[0]);
-      } else if (nodes.length > 0) {
-        setSelectedRuleNode(nodes[0]);
-      }
-    } catch (err) {
-      setLoadError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? `Không thể tải cấu hình DE Check: ${err.message}`
-            : 'Lỗi kết nối /api/settings.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const flow = settingsQuery.data?.flow ?? [];
+  const ruleConfig = settingsQuery.data?.ruleConfig ?? [];
+  const registeredNodes = settingsQuery.data?.registeredNodes ?? [];
+  const loading = settingsQuery.isPending || settingsQuery.isFetching;
+  const loadError = settingsQuery.error
+    ? getErrorMessage(settingsQuery.error, 'Lỗi kết nối /api/settings.')
+    : null;
 
   useEffect(() => {
-    void loadSettings();
-  }, [loadSettings]);
+    if (!settingsQuery.data) return;
+    if (settingsQuery.data.flow.length > 0) {
+      setSelectedRuleNode((prev) =>
+        settingsQuery.data.flow.includes(prev)
+          ? prev
+          : settingsQuery.data.flow[0]
+      );
+    } else if (settingsQuery.data.registeredNodes.length > 0) {
+      setSelectedRuleNode((prev) =>
+        settingsQuery.data.registeredNodes.includes(prev)
+          ? prev
+          : settingsQuery.data.registeredNodes[0]
+      );
+    }
+  }, [settingsQuery.data]);
+
+  const applyMatrixMutation = useMutation({
+    mutationFn: async (params: {
+      targetNode: string;
+      targetKey: string;
+      nextRules: DeCheckRuleItem[];
+    }) => {
+      const payload = buildUpdateRuleConfigPayload(params.nextRules);
+      return settingsApi.updateSetting('DeCheckRuleConfig', payload);
+    },
+    onSuccess: async (res, params) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
+      setSelectedRuleNode(params.targetNode);
+      setDeTab('rules');
+      notify(
+        'success',
+        res.message ??
+          `Đã gán cấu hình Matrix vào ${params.targetNode}.${params.targetKey} và lưu thành công.`
+      );
+    },
+    onError: (err) => {
+      notify('error', getErrorMessage(err, 'Không thể lưu cấu hình Matrix.'));
+    },
+  });
+
+  const switchTab = (nextTab: DeConfigTab): boolean => {
+    if (nextTab === deTab) return true;
+    if (!confirmDiscard()) return false;
+    setEditorDirty(false);
+    setDeTab(nextTab);
+    return true;
+  };
 
   const handleJumpToNodeRules = (nodeName: string) => {
+    if (!confirmDiscard()) return;
+    setEditorDirty(false);
     setSelectedRuleNode(nodeName);
     setDeTab('rules');
   };
 
   const handleOpenMatrixBuilderFromRule = (binding: MatrixTargetBinding) => {
+    if (!confirmDiscard()) return;
+    setEditorDirty(false);
     setMatrixTargetBinding(binding);
     setDeTab('generator');
   };
 
-  const handleApplyMatrixToNodeRule = async (
+  const handleApplyMatrixToNodeRule = (
     targetNode: string,
     targetKey: string,
     cleanJson: string
@@ -128,27 +166,31 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
           { NodeName: targetNode, Rules: { [targetKey]: cleanJson } },
         ];
 
-    try {
-      const payload = buildUpdateRuleConfigPayload(nextRules);
-      const res = await settingsApi.updateSetting('DeCheckRuleConfig', payload);
-      setRuleConfig(nextRules);
-      setSelectedRuleNode(targetNode);
-      setDeTab('rules');
-      onNotify(
-        'success',
-        res.message ??
-          `Đã gán cấu hình Matrix vào ${targetNode}.${targetKey} và lưu thành công.`
-      );
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Không thể lưu cấu hình Matrix.'
-      );
-    }
+    applyMatrixMutation.mutate({ targetNode, targetKey, nextRules });
+  };
+
+  const handleFlowSaved = (nextFlow: string[]) => {
+    setEditorDirty(false);
+    queryClient.setQueryData(queryKeys.settings.bundle(), (prev) => {
+      if (!prev || typeof prev !== 'object') return prev;
+      return {
+        ...(prev as NonNullable<typeof settingsQuery.data>),
+        flow: nextFlow,
+      };
+    });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
+  };
+
+  const handleRulesSaved = (nextRules: DeCheckRuleItem[]) => {
+    setEditorDirty(false);
+    queryClient.setQueryData(queryKeys.settings.bundle(), (prev) => {
+      if (!prev || typeof prev !== 'object') return prev;
+      return {
+        ...(prev as NonNullable<typeof settingsQuery.data>),
+        ruleConfig: nextRules,
+      };
+    });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
   };
 
   const handleTabKeyDown = (
@@ -166,8 +208,9 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
     if (nextIdx !== -1) {
       e.preventDefault();
       const nextTab = DE_TABS_ORDER[nextIdx];
-      setDeTab(nextTab);
-      tabRefs.current[nextTab]?.focus();
+      if (switchTab(nextTab)) {
+        tabRefs.current[nextTab]?.focus();
+      }
     }
   };
 
@@ -193,7 +236,7 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
           <button
             type="button"
             className="vc-btn vc-btn-secondary"
-            onClick={() => void loadSettings()}
+            onClick={() => void settingsQuery.refetch()}
             disabled={loading}
           >
             <RefreshCw
@@ -233,7 +276,7 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
             aria-selected={deTab === 'flow'}
             aria-controls="de-tabpanel-flow"
             className={`vc-subtab ${deTab === 'flow' ? 'is-active' : ''}`}
-            onClick={() => setDeTab('flow')}
+            onClick={() => switchTab('flow')}
             onKeyDown={(e) => handleTabKeyDown(e, 'flow')}
           >
             <GitBranch size={15} aria-hidden="true" />
@@ -251,7 +294,7 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
             aria-selected={deTab === 'rules'}
             aria-controls="de-tabpanel-rules"
             className={`vc-subtab ${deTab === 'rules' ? 'is-active' : ''}`}
-            onClick={() => setDeTab('rules')}
+            onClick={() => switchTab('rules')}
             onKeyDown={(e) => handleTabKeyDown(e, 'rules')}
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
@@ -269,7 +312,7 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
             aria-selected={deTab === 'generator'}
             aria-controls="de-tabpanel-generator"
             className={`vc-subtab ${deTab === 'generator' ? 'is-active' : ''}`}
-            onClick={() => setDeTab('generator')}
+            onClick={() => switchTab('generator')}
             onKeyDown={(e) => handleTabKeyDown(e, 'generator')}
           >
             <FileSpreadsheet size={15} aria-hidden="true" />
@@ -294,9 +337,10 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
             registeredNodes={registeredNodes}
             ruleConfig={ruleConfig}
             canWrite={canWrite}
-            onFlowSaved={setFlow}
+            onFlowSaved={handleFlowSaved}
             onEditNodeRules={handleJumpToNodeRules}
-            onNotify={onNotify}
+            onDirtyChange={setEditorDirty}
+            onNotify={notify}
           />
         </section>
       ) : deTab === 'rules' ? (
@@ -312,9 +356,10 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
             selectedNodeName={selectedRuleNode}
             canWrite={canWrite}
             onSelectNodeName={setSelectedRuleNode}
-            onRulesSaved={setRuleConfig}
+            onRulesSaved={handleRulesSaved}
             onOpenMatrixBuilder={handleOpenMatrixBuilderFromRule}
-            onNotify={onNotify}
+            onDirtyChange={setEditorDirty}
+            onNotify={notify}
           />
         </section>
       ) : (
@@ -328,10 +373,8 @@ export const DeSettingsPage: React.FC<DeSettingsPageProps> = ({ onNotify }) => {
             ruleConfig={ruleConfig}
             canWrite={canWrite}
             targetBinding={matrixTargetBinding}
-            onApplyToNodeRule={(node, key, cleanJson) =>
-              void handleApplyMatrixToNodeRule(node, key, cleanJson)
-            }
-            onNotify={onNotify}
+            onApplyToNodeRule={handleApplyMatrixToNodeRule}
+            onNotify={notify}
           />
         </section>
       )}

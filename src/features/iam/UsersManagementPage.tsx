@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -13,16 +19,23 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import type { RoleDetail, UserDetail, UserSummary } from '../types/api';
-import { usersApi } from '../api/usersApi';
-import { rolesApi } from '../api/rolesApi';
-import { ApiError } from '../api/httpClient';
-import { useAuth } from '../context/AuthContext';
-import { canAssignRole, canToggleUserLock } from '../utils/iamGuards';
-
-interface UsersManagementPageProps {
-  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
-}
+import type {
+  AssignUserRolesRequest,
+  CreateUserRequest,
+  UpdateUserRequest,
+  UserDetail,
+  UserSummary,
+} from '../../types/api';
+import { usersApi } from '../../api/usersApi';
+import { rolesApi } from '../../api/rolesApi';
+import { queryKeys } from '../../api/queryKeys';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { usePagination } from '../../hooks/usePagination';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { getErrorMessage } from '../../utils/errors';
+import { canAssignRole, canToggleUserLock } from '../../utils/iamGuards';
 
 function formatDate(iso?: string): string {
   if (!iso) return '—';
@@ -37,25 +50,23 @@ function formatDate(iso?: string): string {
   });
 }
 
-export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
-  onNotify,
-}) => {
+export const UsersManagementPage: React.FC = () => {
   const { session, hasPermission, isAdmin } = useAuth();
+  const { notify } = useToast();
+  const queryClient = useQueryClient();
   const canWrite = hasPermission('users:write');
   const canReadRoles = hasPermission('roles:read');
 
-  const [users, setUsers] = useState<UserSummary[]>([]);
-  const [totalRecords, setTotalRecords] = useState(0);
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [availableRoles, setAvailableRoles] = useState<RoleDetail[]>([]);
+  const {
+    pageNumber,
+    pageSize,
+    setPageNumber,
+    setPageSize,
+    getTotalPages,
+  } = usePagination({ initialPage: 1, initialPageSize: 20 });
 
   // Detail Drawer
-  const [selectedUser, setSelectedUser] = useState<UserDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
 
   // Create User Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -63,14 +74,12 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
   const [cPassword, setCPassword] = useState('');
   const [cFullName, setCFullName] = useState('');
   const [cRoleIds, setCRoleIds] = useState<number[]>([]);
-  const [cSubmitting, setCSubmitting] = useState(false);
   const [cError, setCError] = useState<string | null>(null);
 
   // Edit User Modal (fullName & isActive)
   const [editUser, setEditUser] = useState<UserSummary | null>(null);
   const [eFullName, setEFullName] = useState('');
   const [eIsActive, setEIsActive] = useState(true);
-  const [eSubmitting, setESubmitting] = useState(false);
   const [eError, setEError] = useState<string | null>(null);
 
   // Assign Roles Modal
@@ -78,60 +87,133 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
     null
   );
   const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([]);
-  const [rSubmitting, setRSubmitting] = useState(false);
   const [rError, setRError] = useState<string | null>(null);
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const res = await usersApi.getList(pageNumber, pageSize);
-      const pageData = res.data;
-      setUsers(pageData?.data ?? []);
-      setTotalRecords(pageData?.totalRecords ?? 0);
-    } catch (err) {
-      setLoadError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Không thể tải danh sách người dùng.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [pageNumber, pageSize]);
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users.list(pageNumber, pageSize),
+    queryFn: async ({ signal }) => {
+      const res = await usersApi.getList(pageNumber, pageSize, signal);
+      return res.data ?? { data: [], totalRecords: 0, pageNumber, pageSize };
+    },
+    placeholderData: keepPreviousData,
+  });
 
-  useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+  const users = usersQuery.data?.data ?? [];
+  const totalRecords = usersQuery.data?.totalRecords ?? 0;
+  const loading = usersQuery.isPending || usersQuery.isFetching;
+  const loadError = usersQuery.error
+    ? getErrorMessage(
+        usersQuery.error,
+        'Không thể tải danh sách người dùng.'
+      )
+    : null;
 
-  useEffect(() => {
-    if (!canReadRoles && !canWrite) return;
-    void rolesApi
-      .getAll()
-      .then((res) => setAvailableRoles(res.data ?? []))
-      .catch(() => {
-        // Non-blocking if user lacks roles:read
-      });
-  }, [canReadRoles, canWrite]);
+  const rolesQuery = useQuery({
+    queryKey: queryKeys.roles.list(),
+    queryFn: async ({ signal }) => (await rolesApi.getAll(signal)).data ?? [],
+    enabled: canReadRoles || canWrite,
+  });
 
-  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+  const availableRoles = rolesQuery.data ?? [];
 
-  const openUserDetail = async (id: number) => {
-    setDetailLoading(true);
-    try {
-      const res = await usersApi.getById(id);
-      if (res.data) setSelectedUser(res.data);
-    } catch (err) {
-      onNotify(
-        'error',
-        err instanceof ApiError ? err.message : 'Không tải được chi tiết user.'
-      );
-    } finally {
-      setDetailLoading(false);
-    }
+  const detailQuery = useQuery({
+    queryKey: queryKeys.users.detail(selectedUserId ?? -1),
+    queryFn: async ({ signal }) => {
+      const res = await usersApi.getById(selectedUserId!, signal);
+      if (!res.data) {
+        throw new Error(`Không tải được chi tiết user #${selectedUserId}.`);
+      }
+      return res.data;
+    },
+    enabled: selectedUserId !== null,
+  });
+
+  const selectedUser: UserDetail | null = detailQuery.data ?? null;
+  const detailLoading = detailQuery.isPending && selectedUserId !== null;
+  const setSelectedUser = (u: UserDetail | null) => {
+    setSelectedUserId(u ? u.id : null);
   };
+
+  const totalPages = getTotalPages(totalRecords);
+
+  const loadUsers = () => {
+    void usersQuery.refetch();
+  };
+
+  const openUserDetail = (id: number) => {
+    setSelectedUserId(id);
+  };
+
+  const createUserMutation = useMutation({
+    mutationFn: (payload: CreateUserRequest) => usersApi.create(payload),
+    onSuccess: async (res, payload) => {
+      notify(
+        'success',
+        res.message ?? `Đã tạo tài khoản "${payload.username}" thành công.`
+      );
+      setCreateOpen(false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+    },
+    onError: (err) => {
+      setCError(getErrorMessage(err, 'Không thể tạo tài khoản.'));
+    },
+  });
+
+  const editUserMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: UpdateUserRequest }) =>
+      usersApi.update(id, payload),
+    onSuccess: async (res) => {
+      notify(
+        'success',
+        res.message ??
+          `Đã cập nhật thông tin tài khoản "${editUser?.username ?? ''}".`
+      );
+      setEditUser(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+    },
+    onError: (err) => {
+      setEError(getErrorMessage(err, 'Không thể cập nhật người dùng.'));
+    },
+  });
+
+  const assignRolesMutation = useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: AssignUserRolesRequest;
+    }) => usersApi.assignRoles(id, payload),
+    onSuccess: async (res) => {
+      notify(
+        'success',
+        res.message ??
+          `Đã cập nhật vai trò cho "${roleTargetUser?.username ?? ''}" (Refresh Token của tài khoản đã được thu hồi).`
+      );
+      setRoleTargetUser(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+    },
+    onError: (err) => {
+      setRError(getErrorMessage(err, 'Không thể gán vai trò.'));
+    },
+  });
+
+  const cSubmitting = createUserMutation.isPending;
+  const eSubmitting = editUserMutation.isPending;
+  const rSubmitting = assignRolesMutation.isPending;
+
+  const hasOverlay =
+    selectedUserId !== null ||
+    createOpen ||
+    editUser !== null ||
+    roleTargetUser !== null;
+  useBodyScrollLock(hasOverlay);
+  useEscapeKey(hasOverlay, () => {
+    if (roleTargetUser && !rSubmitting) setRoleTargetUser(null);
+    else if (editUser && !eSubmitting) setEditUser(null);
+    else if (createOpen && !cSubmitting) setCreateOpen(false);
+    else if (selectedUserId !== null) setSelectedUserId(null);
+  });
 
   const openCreate = () => {
     setCUsername('');
@@ -142,7 +224,7 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
     setCreateOpen(true);
   };
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
+  const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setCError(null);
 
@@ -160,27 +242,12 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
       return;
     }
 
-    setCSubmitting(true);
-    try {
-      const res = await usersApi.create({
-        username: u,
-        password: cPassword,
-        fullName: cFullName.trim() || undefined,
-        roleIds: cRoleIds.length > 0 ? cRoleIds : undefined,
-      });
-      onNotify(
-        'success',
-        res.message ?? `Đã tạo tài khoản "${u}" thành công.`
-      );
-      setCreateOpen(false);
-      await loadUsers();
-    } catch (err) {
-      setCError(
-        err instanceof ApiError ? err.message : 'Không thể tạo tài khoản.'
-      );
-    } finally {
-      setCSubmitting(false);
-    }
+    createUserMutation.mutate({
+      username: u,
+      password: cPassword,
+      fullName: cFullName.trim() || undefined,
+      roleIds: cRoleIds.length > 0 ? cRoleIds : undefined,
+    });
   };
 
   const openEdit = (u: UserSummary) => {
@@ -190,30 +257,17 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
     setEError(null);
   };
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
+  const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
     setEError(null);
-
-    setESubmitting(true);
-    try {
-      const res = await usersApi.update(editUser.id, {
+    editUserMutation.mutate({
+      id: editUser.id,
+      payload: {
         fullName: eFullName.trim() || undefined,
         isActive: eIsActive,
-      });
-      onNotify(
-        'success',
-        res.message ?? `Đã cập nhật thông tin tài khoản "${editUser.username}".`
-      );
-      setEditUser(null);
-      await loadUsers();
-    } catch (err) {
-      setEError(
-        err instanceof ApiError ? err.message : 'Không thể cập nhật người dùng.'
-      );
-    } finally {
-      setESubmitting(false);
-    }
+      },
+    });
   };
 
   const openAssignRoles = (u: UserSummary) => {
@@ -225,30 +279,14 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
     setRError(null);
   };
 
-  const handleAssignRolesSubmit = async (e: React.FormEvent) => {
+  const handleAssignRolesSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!roleTargetUser) return;
     setRError(null);
-
-    setRSubmitting(true);
-    try {
-      const res = await usersApi.assignRoles(roleTargetUser.id, {
-        roleIds: selectedRoleIds,
-      });
-      onNotify(
-        'success',
-        res.message ??
-          `Đã cập nhật vai trò cho "${roleTargetUser.username}" (Refresh Token của tài khoản đã được thu hồi).`
-      );
-      setRoleTargetUser(null);
-      await loadUsers();
-    } catch (err) {
-      setRError(
-        err instanceof ApiError ? err.message : 'Không thể gán vai trò.'
-      );
-    } finally {
-      setRSubmitting(false);
-    }
+    assignRolesMutation.mutate({
+      id: roleTargetUser.id,
+      payload: { roleIds: selectedRoleIds },
+    });
   };
 
   const canSelfLockTarget = useMemo(
@@ -436,7 +474,6 @@ export const UsersManagementPage: React.FC<UsersManagementPageProps> = ({
               value={pageSize}
               onChange={(e) => {
                 setPageSize(Number(e.target.value));
-                setPageNumber(1);
               }}
             >
               <option value={10}>10 / trang</option>

@@ -12,7 +12,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { DeCheckRuleItem } from '../types/api';
+import type { DeCheckRuleItem } from '../../types/api';
+import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import {
   buildPureMatrixJson,
   parseJsonToPureMatrix,
@@ -20,7 +23,7 @@ import {
   type MatrixConditionColumn,
   type MatrixTargetBinding,
   type PureMatrixRow,
-} from '../services/matrixEngine';
+} from './matrixEngine';
 
 interface LoanPackageGeneratorProps {
   flow: string[];
@@ -33,6 +36,14 @@ interface LoanPackageGeneratorProps {
     cleanJson: string
   ) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
+}
+
+interface PendingApplyState {
+  nodeName: string;
+  ruleKey: string;
+  cleanJson: string;
+  existingJson: string | undefined;
+  isOverwrite: boolean;
 }
 
 const INITIAL_COLS: MatrixConditionColumn[] = [
@@ -70,7 +81,8 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
   const [columns, setColumns] = useState<MatrixConditionColumn[]>(INITIAL_COLS);
   const [rows, setRows] = useState<PureMatrixRow[]>(INITIAL_ROWS);
   const [optionInputs, setOptionInputs] = useState<Record<string, string>>({});
-  const [copiedEscaped, setCopiedEscaped] = useState<boolean>(false);
+  const { copied: copiedEscaped, copy: copyToClipboard } =
+    useCopyToClipboard(2000);
 
   // Target Node & RuleKey for 1-click Apply
   const allNodes = useMemo(() => {
@@ -91,6 +103,18 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
   const [isImportOpen, setIsImportOpen] = useState<boolean>(false);
   const [importText, setImportText] = useState<string>('');
   const [importErrors, setImportErrors] = useState<string[]>([]);
+
+  // Apply Confirmation Modal
+  const [pendingApply, setPendingApply] = useState<PendingApplyState | null>(
+    null
+  );
+
+  const hasOverlay = pendingApply !== null || isImportOpen;
+  useBodyScrollLock(hasOverlay);
+  useEscapeKey(hasOverlay, () => {
+    if (pendingApply) setPendingApply(null);
+    else if (isImportOpen) setIsImportOpen(false);
+  });
 
   useEffect(() => {
     if (!targetBinding) return;
@@ -183,6 +207,12 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
         }
         return r;
       })
+    );
+  };
+
+  const updateColumnLabel = (colId: string, label: string) => {
+    setColumns((prev) =>
+      prev.map((c) => (c.id === colId ? { ...c, label } : c))
     );
   };
 
@@ -297,21 +327,48 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
       );
       return;
     }
-    await navigator.clipboard.writeText(matrixResult.escapedJson);
-    setCopiedEscaped(true);
-    setTimeout(() => setCopiedEscaped(false), 2000);
-    onNotify('success', 'Đã Copy chuỗi Matrix JSON escaped vào clipboard.');
+    const ok = await copyToClipboard(matrixResult.escapedJson);
+    if (ok) {
+      onNotify('success', 'Đã Copy chuỗi Matrix JSON escaped vào clipboard.');
+    } else {
+      onNotify(
+        'error',
+        'Trình duyệt chặn thao tác Copy. Vui lòng bôi đen chuỗi JSON để sao chép thủ công.'
+      );
+    }
   };
 
   const handleDirectApply = () => {
-    if (!matrixResult.isValid) return;
+    if (!matrixResult.isValid || !canWrite) return;
     const cleanNode = targetNode.trim();
     const cleanKey = targetRuleKey.trim();
     if (!cleanNode || !cleanKey) {
       onNotify('error', 'Vui lòng chọn Node và nhập tên Rule Key đích.');
       return;
     }
-    onApplyToNodeRule(cleanNode, cleanKey, matrixResult.cleanJson);
+    const existingNode = ruleConfig.find((r) => r.NodeName === cleanNode);
+    const hasKey =
+      existingNode?.Rules !== undefined &&
+      Object.prototype.hasOwnProperty.call(existingNode.Rules, cleanKey);
+    const existingJson = hasKey ? existingNode?.Rules?.[cleanKey] : undefined;
+
+    setPendingApply({
+      nodeName: cleanNode,
+      ruleKey: cleanKey,
+      cleanJson: matrixResult.cleanJson,
+      existingJson,
+      isOverwrite: hasKey,
+    });
+  };
+
+  const confirmDirectApply = () => {
+    if (!pendingApply) return;
+    onApplyToNodeRule(
+      pendingApply.nodeName,
+      pendingApply.ruleKey,
+      pendingApply.cleanJson
+    );
+    setPendingApply(null);
   };
 
   const openImportModal = () => {
@@ -365,7 +422,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
             onClick={() => addConditionColumn('range')}
           >
             <Columns size={15} aria-hidden="true" />
-            + Thêm cột Từ_Đến
+            Thêm cột Từ_Đến
           </button>
           <button
             type="button"
@@ -373,7 +430,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
             onClick={() => addConditionColumn('single')}
           >
             <Plus size={15} aria-hidden="true" />
-            + Thêm cột Giá trị
+            Thêm cột Giá trị
           </button>
           <button
             type="button"
@@ -413,52 +470,73 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
             <thead>
               <tr>
                 <th style={{ width: '42px' }}>#</th>
-                {columns.map((col, idx) => (
-                  <th key={col.id}>
-                    <div className="vc-pure-col-head">
-                      <span className="vc-pure-col-title">
-                        Điều kiện {idx + 1}
-                      </span>
-                      <div className="vc-pure-col-actions">
-                        <div
-                          className="vc-col-mode-toggle"
-                          role="group"
-                          aria-label={`Kiểu nhập Điều kiện ${idx + 1}`}
-                        >
-                          <button
-                            type="button"
-                            className={`vc-col-mode-btn ${
-                              col.mode === 'range' ? 'is-active' : ''
-                            }`}
-                            onClick={() => toggleColumnMode(col.id, 'range')}
-                          >
-                            Từ_Đến
-                          </button>
-                          <button
-                            type="button"
-                            className={`vc-col-mode-btn ${
-                              col.mode === 'single' ? 'is-active' : ''
-                            }`}
-                            onClick={() => toggleColumnMode(col.id, 'single')}
-                          >
-                            Giá trị
-                          </button>
+                {columns.map((col, idx) => {
+                  const colDisplayName =
+                    col.label?.trim() || `Điều kiện ${idx + 1}`;
+                  return (
+                    <th key={col.id}>
+                      <div className="vc-pure-col-head">
+                        <div className="vc-pure-col-head-top">
+                          <span className="vc-pure-col-title">
+                            Điều kiện {idx + 1}
+                          </span>
+                          <div className="vc-pure-col-actions">
+                            <div
+                              className="vc-col-mode-toggle"
+                              role="group"
+                              aria-label={`Kiểu nhập ${colDisplayName}`}
+                            >
+                              <button
+                                type="button"
+                                className={`vc-col-mode-btn ${
+                                  col.mode === 'range' ? 'is-active' : ''
+                                }`}
+                                onClick={() =>
+                                  toggleColumnMode(col.id, 'range')
+                                }
+                              >
+                                Từ_Đến
+                              </button>
+                              <button
+                                type="button"
+                                className={`vc-col-mode-btn ${
+                                  col.mode === 'single' ? 'is-active' : ''
+                                }`}
+                                onClick={() =>
+                                  toggleColumnMode(col.id, 'single')
+                                }
+                              >
+                                Giá trị
+                              </button>
+                            </div>
+                            {columns.length > 1 && (
+                              <button
+                                type="button"
+                                className="vc-col-del-btn"
+                                onClick={() => removeConditionColumn(col.id)}
+                                title={`Xóa cột ${colDisplayName}`}
+                                aria-label={`Xóa cột ${colDisplayName}`}
+                              >
+                                <X size={13} />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        {columns.length > 1 && (
-                          <button
-                            type="button"
-                            className="vc-col-del-btn"
-                            onClick={() => removeConditionColumn(col.id)}
-                            title={`Xóa cột Điều kiện ${idx + 1}`}
-                            aria-label={`Xóa cột Điều kiện ${idx + 1}`}
-                          >
-                            <X size={13} />
-                          </button>
-                        )}
+                        <input
+                          type="text"
+                          className="vc-col-alias-input"
+                          placeholder="Gợi nhớ (tuỳ chọn)..."
+                          value={col.label ?? ''}
+                          onChange={(e) =>
+                            updateColumnLabel(col.id, e.target.value)
+                          }
+                          title="Nhãn gợi nhớ cục bộ — chỉ hiển thị tại đây, không đưa vào chuỗi JSON"
+                          aria-label={`Nhãn gợi nhớ cho Điều kiện ${idx + 1} (chỉ hiển thị cục bộ)`}
+                        />
                       </div>
-                    </div>
-                  </th>
-                ))}
+                    </th>
+                  );
+                })}
                 <th>Giá trị trả về (Options)</th>
                 <th>Key sinh ra</th>
                 <th className="vc-text-right">Thao tác</th>
@@ -506,6 +584,8 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
                             to: '',
                             value: '',
                           };
+                          const colDisplayName =
+                            col.label?.trim() || `Điều kiện ${cIdx + 1}`;
 
                           if (col.mode === 'range') {
                             return (
@@ -524,7 +604,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
                                         e.target.value
                                       )
                                     }
-                                    aria-label={`Dòng ${rIdx + 1} Điều kiện ${cIdx + 1} Từ`}
+                                    aria-label={`Dòng ${rIdx + 1} ${colDisplayName} Từ`}
                                   />
                                   <span
                                     className="vc-range-sep vc-muted vc-mono"
@@ -545,7 +625,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
                                         e.target.value
                                       )
                                     }
-                                    aria-label={`Dòng ${rIdx + 1} Điều kiện ${cIdx + 1} Đến`}
+                                    aria-label={`Dòng ${rIdx + 1} ${colDisplayName} Đến`}
                                   />
                                 </div>
                               </td>
@@ -567,7 +647,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
                                     e.target.value
                                   )
                                 }
-                                aria-label={`Dòng ${rIdx + 1} Điều kiện ${cIdx + 1}`}
+                                aria-label={`Dòng ${rIdx + 1} ${colDisplayName}`}
                               />
                             </td>
                           );
@@ -587,6 +667,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
                                       toggleOptionOnRow(row.id, opt)
                                     }
                                     title="Nhấn để xóa option này"
+                                    aria-label={`Xóa option ${opt} ở dòng ${rIdx + 1}`}
                                   >
                                     {opt} ×
                                   </button>
@@ -599,6 +680,7 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
                                 type="text"
                                 className="vc-input vc-input-xs vc-mono"
                                 placeholder="Nhập option (vd: 3, 6, A1...) + Enter"
+                                aria-label={`Nhập option mới cho dòng ${rIdx + 1}`}
                                 value={optionInputs[row.id] ?? ''}
                                 onChange={(e) =>
                                   setOptionInputs((prev) => ({
@@ -803,6 +885,16 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
             )}
           </div>
 
+          {!canWrite && (
+            <div className="vc-alert vc-alert-info" role="note">
+              <span>
+                Chế độ chỉ đọc (<code>settings:read</code>): bạn vẫn có thể dựng
+                bảng xem trước và <strong>Copy JSON</strong> cục bộ, nhưng không
+                thể ghi đè cấu hình máy chủ.
+              </span>
+            </div>
+          )}
+
           <button
             type="button"
             className="vc-btn vc-btn-primary"
@@ -819,6 +911,116 @@ export const LoanPackageGenerator: React.FC<LoanPackageGeneratorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Confirm Direct Apply Modal */}
+      {pendingApply && (
+        <div
+          className="vc-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-apply-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPendingApply(null);
+          }}
+        >
+          <div className="vc-modal">
+            <div className="vc-modal-header">
+              <div>
+                <h2 id="confirm-apply-title" className="vc-modal-title">
+                  Xác nhận gán Matrix vào cấu hình
+                </h2>
+                <p className="vc-modal-subtitle">
+                  Đích:{' '}
+                  <code className="vc-code-pill">
+                    {pendingApply.nodeName}.{pendingApply.ruleKey}
+                  </code>
+                </p>
+              </div>
+              <button
+                type="button"
+                className="vc-icon-btn"
+                onClick={() => setPendingApply(null)}
+                aria-label="Đóng"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="vc-modal-body">
+              <div className="vc-detail-status-bar">
+                <span
+                  className={`vc-badge ${
+                    pendingApply.isOverwrite
+                      ? 'vc-badge-warning'
+                      : 'vc-badge-info'
+                  }`}
+                >
+                  {pendingApply.isOverwrite
+                    ? 'Ghi đè cấu hình hiện có'
+                    : 'Tạo chỉ số mới'}
+                </span>
+                <span className="vc-text-xs vc-muted">
+                  {rows.length} dòng · {columns.length} cột điều kiện
+                </span>
+              </div>
+
+              {pendingApply.isOverwrite && (
+                <div className="vc-alert vc-alert-warning" role="alert">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  <span>
+                    Giá trị hiện tại của{' '}
+                    <code>
+                      {pendingApply.nodeName}.{pendingApply.ruleKey}
+                    </code>{' '}
+                    sẽ được thay thế trong bản nháp Rule Config. Kiểm tra kỹ
+                    trước khi xác nhận.
+                  </span>
+                </div>
+              )}
+
+              {pendingApply.isOverwrite && (
+                <div className="vc-field">
+                  <span className="vc-label vc-text-xs">
+                    Giá trị hiện tại (trước khi ghi đè)
+                  </span>
+                  <pre className="vc-code-block">
+                    {pendingApply.existingJson && pendingApply.existingJson.trim()
+                      ? pendingApply.existingJson
+                      : '(chuỗi rỗng)'}
+                  </pre>
+                </div>
+              )}
+
+              <div className="vc-field">
+                <span className="vc-label vc-text-xs">
+                  Giá trị Matrix JSON mới sẽ áp dụng
+                </span>
+                <pre className="vc-code-block">{pendingApply.cleanJson}</pre>
+              </div>
+            </div>
+
+            <div className="vc-modal-footer">
+              <button
+                type="button"
+                className="vc-btn vc-btn-secondary"
+                onClick={() => setPendingApply(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="vc-btn vc-btn-primary"
+                onClick={confirmDirectApply}
+              >
+                <ArrowUpRight size={15} aria-hidden="true" />
+                {pendingApply.isOverwrite
+                  ? 'Xác nhận ghi đè'
+                  : 'Xác nhận thêm chỉ số'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Reverse Import Modal */}
       {isImportOpen && (

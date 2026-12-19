@@ -13,18 +13,18 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import type { DeCheckRuleItem } from '../types/api';
+import type { DeCheckRuleItem } from '../../types/api';
 import {
   SYSTEM_NODE_DESCRIPTIONS,
   buildUpdateRuleConfigPayload,
   settingsApi,
-} from '../api/settingsApi';
-import { ApiError } from '../api/httpClient';
+} from '../../api/settingsApi';
+import { ApiError } from '../../api/httpClient';
 import {
   isMatrixDictionaryString,
   parseGenericMatrixDictionary,
   type MatrixTargetBinding,
-} from '../services/matrixEngine';
+} from './matrixEngine';
 
 interface DeCheckRuleEditorProps {
   flow: string[];
@@ -35,6 +35,7 @@ interface DeCheckRuleEditorProps {
   onSelectNodeName: (nodeName: string) => void;
   onRulesSaved: (nextRules: DeCheckRuleItem[]) => void;
   onOpenMatrixBuilder: (binding: MatrixTargetBinding) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -72,6 +73,7 @@ export const DeCheckRuleEditor: React.FC<DeCheckRuleEditorProps> = ({
   onSelectNodeName,
   onRulesSaved,
   onOpenMatrixBuilder,
+  onDirtyChange,
   onNotify,
 }) => {
   const allNodeNames = useMemo(() => {
@@ -111,6 +113,11 @@ export const DeCheckRuleEditor: React.FC<DeCheckRuleEditorProps> = ({
     setIsDirty(false);
     setValidationErrors([]);
   }, [activeNode, ruleConfig]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

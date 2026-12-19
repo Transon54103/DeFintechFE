@@ -6,68 +6,26 @@ import {
   KeyRound,
   Layers,
   LogOut,
-  Palette,
   ShieldCheck,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import type { ThemeId } from '../../types/api';
-import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { useToast } from '../../context/ToastContext';
+import { ChangePasswordModal } from '../../features/auth/ChangePasswordModal';
+import { ThemeToggle } from './ThemeToggle';
 
-const THEME_OPTIONS: Array<{
-  id: ThemeId;
-  name: string;
-  desc: string;
-  swatches: [string, string, string];
-}> = [
-  {
-    id: 'vietcredit-light',
-    name: 'VietCredit Classic',
-    desc: 'Sáng chuẩn ngân hàng · Đỏ Crimson & Xám ấm',
-    swatches: ['#C81E2E', '#FFFFFF', '#F5F7FA'],
-  },
-  {
-    id: 'vietcredit-navy',
-    name: 'Executive Navy',
-    desc: 'Thanh điều hướng Navy đậm tôn Logo Đỏ VietCredit',
-    swatches: ['#0B1629', '#C81E2E', '#F1F5F9'],
-  },
-  {
-    id: 'vietcredit-dark',
-    name: 'Midnight Risk Ops',
-    desc: 'Chế độ tối chống mỏi mắt cho ca vận hành tín dụng',
-    swatches: ['#090D16', '#E02E3D', '#192234'],
-  },
-];
-
-interface AppShellProps {
-  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
-}
-
-export const AppShell: React.FC<AppShellProps> = ({ onNotify }) => {
+export const AppShell: React.FC = () => {
   const { session, hasPermission, logout, clearSession } = useAuth();
+  const { notify } = useToast();
   const navigate = useNavigate();
 
-  const [theme, setTheme] = useState<ThemeId>(() => {
-    const saved = localStorage.getItem('vc_de_theme') as ThemeId | null;
-    return saved && THEME_OPTIONS.some((t) => t.id === saved)
-      ? saved
-      : 'vietcredit-light';
-  });
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [changePwdOpen, setChangePwdOpen] = useState(false);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('vc_de_theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setThemeMenuOpen(false);
         setUserMenuOpen(false);
       }
     };
@@ -75,19 +33,16 @@ export const AppShell: React.FC<AppShellProps> = ({ onNotify }) => {
     return () => window.removeEventListener('keydown', onEsc);
   }, []);
 
-  const currentThemeMeta =
-    THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
-
   const handleLogout = async () => {
     setUserMenuOpen(false);
     await logout();
-    onNotify('info', 'Đã đăng xuất khỏi hệ thống.');
+    notify('info', 'Đã đăng xuất khỏi hệ thống.');
     navigate('/login', { replace: true });
   };
 
   const handlePasswordChanged = () => {
     clearSession();
-    onNotify(
+    notify(
       'success',
       'Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới.'
     );
@@ -170,90 +125,16 @@ export const AppShell: React.FC<AppShellProps> = ({ onNotify }) => {
             )}
           </nav>
 
-          {/* Right Utilities: Theme Switcher & User Account Menu */}
+          {/* Right Utilities: Unified Light/Dark Toggle & User Account Menu */}
           <div className="vc-topbar-utils">
-            <div className="vc-theme-dropdown-wrap">
-              <button
-                type="button"
-                className="vc-util-btn"
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  setThemeMenuOpen((prev) => !prev);
-                }}
-                aria-expanded={themeMenuOpen}
-                aria-haspopup="menu"
-                aria-label={`Chủ đề màu: ${currentThemeMeta.name}`}
-                title="Đổi chủ đề màu sắc"
-              >
-                <Palette size={15} aria-hidden="true" />
-                <span className="vc-util-label">{currentThemeMeta.name}</span>
-                <span
-                  className="vc-swatch-dot"
-                  style={{ background: currentThemeMeta.swatches[0] }}
-                  aria-hidden="true"
-                />
-              </button>
-
-              {themeMenuOpen && (
-                <>
-                  <div
-                    className="vc-click-away"
-                    onClick={() => setThemeMenuOpen(false)}
-                  />
-                  <div
-                    className="vc-theme-menu"
-                    role="menu"
-                    aria-label="Chọn chủ đề màu VietCredit"
-                  >
-                    <div className="vc-theme-menu-title">
-                      Chủ đề màu đồng bộ VietCredit
-                    </div>
-                    {THEME_OPTIONS.map((opt) => {
-                      const active = opt.id === theme;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          className={`vc-theme-option ${
-                            active ? 'is-active' : ''
-                          }`}
-                          onClick={() => {
-                            setTheme(opt.id);
-                            setThemeMenuOpen(false);
-                          }}
-                        >
-                          <div className="vc-theme-swatches" aria-hidden="true">
-                            {opt.swatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                style={{ backgroundColor: hex }}
-                                className="vc-swatch-chip"
-                              />
-                            ))}
-                          </div>
-                          <div className="vc-theme-opt-info">
-                            <strong>{opt.name}</strong>
-                            <span>{opt.desc}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+            <ThemeToggle />
 
             {session && (
               <div className="vc-theme-dropdown-wrap">
                 <button
                   type="button"
                   className="vc-util-btn vc-user-trigger"
-                  onClick={() => {
-                    setThemeMenuOpen(false);
-                    setUserMenuOpen((prev) => !prev);
-                  }}
+                  onClick={() => setUserMenuOpen((prev) => !prev)}
                   aria-expanded={userMenuOpen}
                   aria-haspopup="menu"
                   aria-label="Tài khoản đang đăng nhập"

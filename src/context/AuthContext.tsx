@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import { authApi } from '../api/authApi';
+import { queryClient } from '../api/queryClient';
 import {
   AUTH_STORAGE_KEY,
   httpClient,
@@ -38,11 +39,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const clearSession = useCallback(() => {
     tokenStorage.clear();
+    queryClient.clear();
     setSession(null);
   }, []);
 
   useEffect(() => {
     httpClient.setOnSessionExpired(() => {
+      queryClient.clear();
       setSession(null);
     });
     httpClient.setOnTokensRotated((updated) => {
@@ -51,7 +54,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const handleStorageSync = (e: StorageEvent) => {
       if (e.key !== AUTH_STORAGE_KEY) return;
-      setSession(tokenStorage.get());
+      const next = tokenStorage.get();
+      if (!next) queryClient.clear();
+      setSession(next);
     };
     window.addEventListener('storage', handleStorageSync);
 

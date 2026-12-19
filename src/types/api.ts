@@ -219,7 +219,4 @@ export interface SystemNodeDefinition {
   }>;
 }
 
-export type ThemeId =
-  | 'vietcredit-light'
-  | 'vietcredit-navy'
-  | 'vietcredit-dark';
+export type ThemeId = 'light' | 'dark';
