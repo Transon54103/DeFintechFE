@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
 import {
   LoanStatus,
   type CreateLoanOrderRequest,
+  type LoanDocTypeValue,
   type LoanOrder,
 } from '../../types/api';
 import { loanApi } from '../../api/loanApi';
@@ -25,7 +26,7 @@ import { useToast } from '../../context/ToastContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
-import { getErrorMessage } from '../../utils/errors';
+import { getErrorMessage, isAbortError } from '../../utils/errors';
 import {
   CicScoreBadge,
   FilterDropdown,
@@ -33,6 +34,20 @@ import {
   StatusBadge,
   type FilterOption,
 } from './BadgesAndSelect';
+import { KycUploadSection, type SubmitStep } from './KycUploadSection';
+import { KycDocumentViewer } from './KycDocumentViewer';
+import {
+  LOAN_DOC_META,
+  LOAN_DOC_ORDER,
+  buildLoanDocumentsPayload,
+  createEmptyLoanDocSlot,
+  createInitialLoanDocSlots,
+  hasAllRequiredDocuments,
+  revokeAllSlotPreviews,
+  uploadFileToR2,
+  validateLoanDocumentFile,
+  type LoanDocSlotsMap,
+} from './loanDocuments';
 
 function formatCurrencyVND(amount?: number): string {
   if (amount === undefined || amount === null || Number.isNaN(amount)) {
@@ -87,6 +102,7 @@ export const LoanOperations: React.FC = () => {
 
   // Detail Drawer state
   const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
+  const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
 
   // Create Modal state
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
@@ -96,6 +112,40 @@ export const LoanOperations: React.FC = () => {
   const [formLoanAmount, setFormLoanAmount] = useState<string>('8000000');
   const [formTerm, setFormTerm] = useState<string>('6');
   const [formError, setFormError] = useState<string | null>(null);
+  const [docSlots, setDocSlots] = useState<LoanDocSlotsMap>(
+    createInitialLoanDocSlots
+  );
+  const [docSectionError, setDocSectionError] = useState<string | null>(null);
+  const [submitStep, setSubmitStep] = useState<SubmitStep>('idle');
+  const docSlotsRef = useRef<LoanDocSlotsMap>(docSlots);
+  docSlotsRef.current = docSlots;
+  const slotAbortRefs = useRef<
+    Record<LoanDocTypeValue, AbortController | null>
+  >({
+    SELFIE: null,
+    CCCD_FRONT: null,
+    CCCD_BACK: null,
+  });
+  const slotSeqRefs = useRef<Record<LoanDocTypeValue, number>>({
+    SELFIE: 0,
+    CCCD_FRONT: 0,
+    CCCD_BACK: 0,
+  });
+
+  const abortAllSlotUploads = () => {
+    for (const docType of LOAN_DOC_ORDER) {
+      slotSeqRefs.current[docType] += 1;
+      slotAbortRefs.current[docType]?.abort();
+      slotAbortRefs.current[docType] = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      abortAllSlotUploads();
+      revokeAllSlotPreviews(docSlotsRef.current);
+    };
+  }, []);
 
   // Delete confirmation state
   const [loanToDelete, setLoanToDelete] = useState<LoanOrder | null>(null);
@@ -137,6 +187,8 @@ export const LoanOperations: React.FC = () => {
       return res.data;
     },
     enabled: selectedLoanId !== null,
+    // Ngắn hơn nhiều so với TTL 15 phút của viewUrl từ R2 để giảm rủi ro link hết hạn
+    staleTime: 60_000,
   });
 
   const selectedLoanDetail = detailQuery.data ?? null;
@@ -148,6 +200,20 @@ export const LoanOperations: React.FC = () => {
       )
     : null;
 
+  const resetCreateDocuments = () => {
+    abortAllSlotUploads();
+    revokeAllSlotPreviews(docSlotsRef.current);
+    setDocSlots(createInitialLoanDocSlots());
+    setDocSectionError(null);
+    setSubmitStep('idle');
+  };
+
+  const closeCreateModal = () => {
+    resetCreateDocuments();
+    setFormError(null);
+    setIsCreateOpen(false);
+  };
+
   const createLoanMutation = useMutation({
     mutationFn: (dto: CreateLoanOrderRequest) => loanApi.create(dto),
     onSuccess: async (res, dto) => {
@@ -156,10 +222,11 @@ export const LoanOperations: React.FC = () => {
         res.message ??
           `Đã tạo đơn ${dto.requestId} (Pending). Hangfire appraisal-job sẽ thẩm định trong vòng 1 phút.`
       );
-      setIsCreateOpen(false);
+      closeCreateModal();
       await queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
     },
     onError: (err) => {
+      setSubmitStep('idle');
       setFormError(getErrorMessage(err, 'Lỗi kết nối POST /api/loan.'));
     },
   });
@@ -182,7 +249,17 @@ export const LoanOperations: React.FC = () => {
     },
   });
 
-  const submitting = createLoanMutation.isPending;
+  const isCreatingLoan =
+    submitStep === 'creating' || createLoanMutation.isPending;
+  const isAnyDocUploading = LOAN_DOC_ORDER.some(
+    (docType) => docSlots[docType].status === 'uploading'
+  );
+  const submitting = isCreatingLoan;
+  const effectiveSubmitStep: SubmitStep = isCreatingLoan
+    ? 'creating'
+    : isAnyDocUploading
+      ? 'uploading'
+      : submitStep;
   const deleting = deleteLoanMutation.isPending;
 
   const refreshLoans = () => {
@@ -193,8 +270,9 @@ export const LoanOperations: React.FC = () => {
     isCreateOpen || selectedLoanId !== null || loanToDelete !== null;
   useBodyScrollLock(hasOverlay);
   useEscapeKey(hasOverlay, () => {
+    if (isLightboxOpen) return;
     if (loanToDelete && !deleting) setLoanToDelete(null);
-    else if (isCreateOpen && !submitting) setIsCreateOpen(false);
+    else if (isCreateOpen && !submitting) closeCreateModal();
     else if (selectedLoanId !== null) setSelectedLoanId(null);
   });
 
@@ -203,6 +281,7 @@ export const LoanOperations: React.FC = () => {
   };
 
   const openCreateModal = () => {
+    resetCreateDocuments();
     setFormRequestId(generateNextRequestId(loans.length));
     setFormFullName('');
     setFormCicScore('720');
@@ -212,9 +291,184 @@ export const LoanOperations: React.FC = () => {
     setIsCreateOpen(true);
   };
 
+  const uploadSingleSlotInBackground = async (
+    docType: LoanDocTypeValue,
+    file: File,
+    contentType: string,
+    fileSize: number,
+    seq: number
+  ): Promise<{ ok: boolean; objectKey?: string }> => {
+    const controller = new AbortController();
+    slotAbortRefs.current[docType] = controller;
+
+    try {
+      // Bước 1: Xin Presigned PUT URL riêng cho ảnh vừa chọn
+      const presignRes = await loanApi.presignUploadUrls(
+        [{ docType, contentType, fileSize }],
+        controller.signal
+      );
+      if (slotSeqRefs.current[docType] !== seq) return { ok: false };
+
+      const presign = presignRes.data?.find((item) => item.docType === docType);
+      if (!presign) {
+        throw new Error(
+          `Không nhận được uploadUrl cho ${LOAN_DOC_META[docType].label}.`
+        );
+      }
+
+      // Bước 2: Đẩy nhị phân thẳng lên R2 (KHÔNG gửi Authorization header)
+      await uploadFileToR2(presign.uploadUrl, file, {
+        contentType,
+        signal: controller.signal,
+        onProgress: (percent) => {
+          if (slotSeqRefs.current[docType] !== seq) return;
+          setDocSlots((prev) => ({
+            ...prev,
+            [docType]: {
+              ...prev[docType],
+              progress: percent,
+            },
+          }));
+        },
+      });
+      if (slotSeqRefs.current[docType] !== seq) return { ok: false };
+
+      setDocSlots((prev) => ({
+        ...prev,
+        [docType]: {
+          ...prev[docType],
+          status: 'uploaded',
+          progress: 100,
+          objectKey: presign.objectKey,
+          error: null,
+        },
+      }));
+      return { ok: true, objectKey: presign.objectKey };
+    } catch (err) {
+      if (slotSeqRefs.current[docType] !== seq || isAbortError(err)) {
+        return { ok: false };
+      }
+      setDocSlots((prev) => ({
+        ...prev,
+        [docType]: {
+          ...prev[docType],
+          status: 'error',
+          progress: 0,
+          objectKey: null,
+          error: getErrorMessage(
+            err,
+            `Tải ${LOAN_DOC_META[docType].label} lên Cloudflare R2 thất bại.`
+          ),
+        },
+      }));
+      return { ok: false };
+    } finally {
+      if (slotSeqRefs.current[docType] === seq) {
+        slotAbortRefs.current[docType] = null;
+      }
+    }
+  };
+
+  const handleSelectDocFile = (docType: LoanDocTypeValue, file: File) => {
+    setDocSectionError(null);
+    slotSeqRefs.current[docType] += 1;
+    const seq = slotSeqRefs.current[docType];
+    slotAbortRefs.current[docType]?.abort();
+    slotAbortRefs.current[docType] = null;
+
+    const validationError = validateLoanDocumentFile(file);
+
+    setDocSlots((prev) => {
+      const oldPreview = prev[docType].previewUrl;
+      if (oldPreview) URL.revokeObjectURL(oldPreview);
+
+      if (validationError) {
+        return {
+          ...prev,
+          [docType]: {
+            ...createEmptyLoanDocSlot(),
+            status: 'error',
+            error: validationError,
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        [docType]: {
+          file,
+          previewUrl: URL.createObjectURL(file),
+          contentType: file.type.trim().toLowerCase(),
+          fileSize: file.size,
+          // Tự động đẩy ngầm lên R2 ngay khi chọn ảnh (Eager Upload)
+          status: 'uploading',
+          progress: 0,
+          objectKey: null,
+          error: null,
+        },
+      };
+    });
+
+    if (!validationError) {
+      void uploadSingleSlotInBackground(
+        docType,
+        file,
+        file.type.trim().toLowerCase(),
+        file.size,
+        seq
+      );
+    }
+  };
+
+  const handleRemoveDocFile = (docType: LoanDocTypeValue) => {
+    slotSeqRefs.current[docType] += 1;
+    slotAbortRefs.current[docType]?.abort();
+    slotAbortRefs.current[docType] = null;
+
+    setDocSlots((prev) => {
+      const oldPreview = prev[docType].previewUrl;
+      if (oldPreview) URL.revokeObjectURL(oldPreview);
+      return {
+        ...prev,
+        [docType]: createEmptyLoanDocSlot(),
+      };
+    });
+  };
+
+  const handleRetrySingleDoc = (docType: LoanDocTypeValue) => {
+    const slot = docSlotsRef.current[docType];
+    if (!slot.file || isCreatingLoan || slot.status === 'uploading') return;
+    setDocSectionError(null);
+    setFormError(null);
+
+    slotSeqRefs.current[docType] += 1;
+    const seq = slotSeqRefs.current[docType];
+    slotAbortRefs.current[docType]?.abort();
+
+    setDocSlots((prev) => ({
+      ...prev,
+      [docType]: {
+        ...prev[docType],
+        status: 'uploading',
+        progress: 0,
+        objectKey: null,
+        error: null,
+      },
+    }));
+
+    void uploadSingleSlotInBackground(
+      docType,
+      slot.file,
+      slot.contentType,
+      slot.fileSize,
+      seq
+    );
+  };
+
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setDocSectionError(null);
 
     const reqId = formRequestId.trim();
     const name = formFullName.trim();
@@ -242,13 +496,41 @@ export const LoanOperations: React.FC = () => {
       setFormError('Kỳ hạn vay (term) phải là số nguyên dương (tháng).');
       return;
     }
+    if (!hasAllRequiredDocuments(docSlots)) {
+      setDocSectionError(
+        'Vui lòng chọn đủ 3 ảnh bắt buộc: Ảnh cá nhân, CCCD mặt trước và CCCD mặt sau.'
+      );
+      return;
+    }
+    if (isAnyDocUploading) {
+      setDocSectionError(
+        'Một số ảnh vẫn đang tải lên Cloudflare R2. Vui lòng chờ hoàn tất rồi bấm gửi lại.'
+      );
+      return;
+    }
 
+    const failedOrPending = LOAN_DOC_ORDER.filter(
+      (docType) =>
+        docSlots[docType].status !== 'uploaded' || !docSlots[docType].objectKey
+    );
+
+    if (failedOrPending.length > 0) {
+      failedOrPending.forEach((docType) => handleRetrySingleDoc(docType));
+      setDocSectionError(
+        `Có ${failedOrPending.length} ảnh chưa tải xong lên Cloudflare R2 — hệ thống đang thử tải lại.`
+      );
+      return;
+    }
+
+    // Bước 3: Cả 3 ảnh đã nằm sẵn trên R2 → gửi ngay POST /api/loan kèm 3 objectKey
+    setSubmitStep('creating');
     const dto: CreateLoanOrderRequest = {
       requestId: reqId,
       fullName: name,
       cicScore: cic,
       loanAmount: amount,
       term,
+      documents: buildLoanDocumentsPayload(docSlots),
     };
 
     createLoanMutation.mutate(dto);
@@ -762,26 +1044,26 @@ export const LoanOperations: React.FC = () => {
           aria-labelledby="create-loan-title"
           onClick={(e) => {
             if (e.target === e.currentTarget && !submitting) {
-              setIsCreateOpen(false);
+              closeCreateModal();
             }
           }}
         >
-          <div className="vc-modal">
+          <div className="vc-modal vc-modal-lg">
             <div className="vc-modal-header">
               <div>
                 <h2 id="create-loan-title" className="vc-modal-title">
                   Tạo khoản vay mới
                 </h2>
                 <p className="vc-modal-subtitle">
-                  Gửi <code>CreateLoanOrderRequest</code> tới{' '}
-                  <code>POST /api/loan</code>. Đơn mới tạo sẽ chờ Hangfire job
-                  quét thẩm định.
+                  Tải đủ 3 ảnh định danh lên Cloudflare R2 và gửi{' '}
+                  <code>CreateLoanOrderRequest</code> tới{' '}
+                  <code>POST /api/loan</code>.
                 </p>
               </div>
               <button
                 type="button"
                 className="vc-icon-btn"
-                onClick={() => setIsCreateOpen(false)}
+                onClick={closeCreateModal}
                 aria-label="Đóng cửa sổ tạo khoản vay"
                 disabled={submitting}
               >
@@ -801,7 +1083,7 @@ export const LoanOperations: React.FC = () => {
                 <div className="vc-form-grid">
                   <div className="vc-field">
                     <label htmlFor="req-id" className="vc-label">
-                      Mã yêu cầu (<code>request_Id</code>) *
+                      Mã yêu cầu (<code>requestId</code>) *
                     </label>
                     <div className="vc-input-group">
                       <input
@@ -918,30 +1200,49 @@ export const LoanOperations: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <KycUploadSection
+                  slots={docSlots}
+                  disabled={isCreatingLoan}
+                  submitStep={effectiveSubmitStep}
+                  sectionError={docSectionError}
+                  onSelectFile={handleSelectDocFile}
+                  onRemoveFile={handleRemoveDocFile}
+                  onRetryUpload={handleRetrySingleDoc}
+                />
               </div>
 
               <div className="vc-modal-footer">
                 <button
                   type="button"
                   className="vc-btn vc-btn-secondary"
-                  onClick={() => setIsCreateOpen(false)}
-                  disabled={submitting}
+                  onClick={closeCreateModal}
+                  disabled={isCreatingLoan}
                 >
                   Đóng
                 </button>
                 <button
                   type="submit"
                   className="vc-btn vc-btn-primary"
-                  disabled={submitting}
+                  disabled={isCreatingLoan || isAnyDocUploading}
                 >
-                  {submitting ? (
+                  {isCreatingLoan ? (
                     <>
                       <Loader2
                         size={15}
                         className="vc-spin"
                         aria-hidden="true"
                       />
-                      Đang gửi...
+                      Đang tạo đơn...
+                    </>
+                  ) : isAnyDocUploading ? (
+                    <>
+                      <Loader2
+                        size={15}
+                        className="vc-spin"
+                        aria-hidden="true"
+                      />
+                      Đang tải ảnh...
                     </>
                   ) : (
                     <>
@@ -1015,7 +1316,7 @@ export const LoanOperations: React.FC = () => {
                       <button
                         type="button"
                         className="vc-btn vc-btn-secondary vc-btn-sm"
-                        onClick={() => void openDetail(selectedLoanId)}
+                        onClick={() => void detailQuery.refetch()}
                       >
                         <RefreshCw size={13} />
                         Thử lại
@@ -1073,6 +1374,13 @@ export const LoanOperations: React.FC = () => {
                       </span>
                     </div>
                   </div>
+
+                  <KycDocumentViewer
+                    documents={selectedLoanDetail.documents}
+                    isRefreshing={detailQuery.isFetching}
+                    onRefresh={() => void detailQuery.refetch()}
+                    onLightboxOpenChange={setIsLightboxOpen}
+                  />
 
                   {canDelete && (
                     <div className="vc-reset-box">

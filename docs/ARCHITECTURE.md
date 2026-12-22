@@ -36,7 +36,7 @@ flowchart LR
 | Phân hệ | Route | Quyền tối thiểu | Các file chính |
 |---|---|---|---|
 | `auth` | `/login` | Công khai (riêng đổi mật khẩu yêu cầu đã đăng nhập) | `LoginPage.tsx`, `ChangePasswordModal.tsx` |
-| `loans` | `/loans` | `loan:read` | `LoanOperations.tsx`, `BadgesAndSelect.tsx` *(tự polling `15s` khi còn đơn `Pending`/`Processing`, tạm dừng khi tab ẩn)* |
+| `loans` | `/loans` | `loan:read` | `LoanOperations.tsx`, `BadgesAndSelect.tsx`, `loanDocuments.ts`, `KycUploadSection.tsx`, `KycDocumentViewer.tsx` *(auto-polling `15s` khi còn đơn `Pending`/`Processing`; **Eager Upload** 3 ảnh ngay khi chọn thẳng lên Cloudflare R2 qua Presigned URL với `AbortController` riêng từng ô)* |
 | `settings` | `/settings` | `settings:read` | `DeSettingsPage.tsx`, `DeCheckFlowEditor.tsx`, `DeCheckRuleEditor.tsx`, `LoanPackageGenerator.tsx`, `matrixEngine.ts` |
 | `iam` | `/users`, `/roles` | `users:read`, `roles:read` | `UsersManagementPage.tsx`, `RolesManagementPage.tsx` |
 

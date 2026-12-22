@@ -166,6 +166,41 @@ export type LoanResultCode =
   | 'INIT'
   | string;
 
+export const LoanDocType = {
+  Selfie: 'SELFIE',
+  CccdFront: 'CCCD_FRONT',
+  CccdBack: 'CCCD_BACK',
+} as const;
+
+export type LoanDocTypeValue = (typeof LoanDocType)[keyof typeof LoanDocType];
+
+export interface LoanDocumentUploadRequestItem {
+  docType: LoanDocTypeValue;
+  contentType: string;
+  fileSize: number;
+}
+
+export interface LoanDocumentPresignItem {
+  docType: LoanDocTypeValue;
+  objectKey: string;
+  uploadUrl: string;
+  expiresAt: string;
+}
+
+export interface LoanDocumentInput {
+  docType: LoanDocTypeValue;
+  objectKey: string;
+  contentType: string;
+  fileSize: number;
+}
+
+export interface LoanDocumentView {
+  docType: LoanDocTypeValue;
+  viewUrl: string;
+  contentType: string;
+  fileSize: number;
+}
+
 export interface LoanOrder {
   id: number;
   requestId: string;
@@ -177,6 +212,8 @@ export interface LoanOrder {
   result: LoanResultCode | null;
   created_on: string;
   updated_on: string;
+  /** Chỉ trả về từ GET /api/loan/{id} (link viewUrl hết hạn sau 15 phút) */
+  documents?: LoanDocumentView[];
 }
 
 export interface CreateLoanOrderRequest {
@@ -185,6 +222,7 @@ export interface CreateLoanOrderRequest {
   fullName: string;
   loanAmount: number;
   term: number;
+  documents?: LoanDocumentInput[];
 }
 
 // ----------------------------------------------------------------------------

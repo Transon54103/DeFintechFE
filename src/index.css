@@ -3453,3 +3453,432 @@ button:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }
+
+/* ==========================================================================
+   V3: Loan KYC Documents Upload (Cloudflare R2) & Lightbox Viewer
+   ========================================================================== */
+
+.vc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.vc-modal-lg {
+  max-width: 760px;
+  overflow: hidden;
+}
+
+.vc-modal-lg > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.vc-modal-lg .vc-modal-body {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.vc-kyc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--vc-border);
+}
+
+.vc-kyc-head,
+.vc-kyc-viewer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.vc-kyc-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--vc-fg);
+}
+
+.vc-kyc-desc {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  color: var(--vc-muted);
+}
+
+.vc-kyc-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--vc-radius-sm);
+  background-color: var(--vc-info-bg);
+  border: 1px solid var(--vc-info-border);
+  color: var(--vc-info-fg);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.vc-kyc-grid,
+.vc-kyc-viewer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.vc-kyc-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border-radius: var(--vc-radius-md);
+  border: 1px dashed var(--vc-border-strong);
+  background-color: var(--vc-surface-2);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.vc-kyc-slot.has-file {
+  border-style: solid;
+  border-color: var(--vc-border);
+  background-color: var(--vc-surface);
+}
+
+.vc-kyc-slot.is-drag-over {
+  border-style: solid;
+  border-color: var(--vc-focus);
+  background-color: var(--vc-info-bg);
+}
+
+.vc-kyc-slot.is-uploaded {
+  border-color: var(--vc-success-border);
+}
+
+.vc-kyc-slot.is-error {
+  border-style: solid;
+  border-color: var(--vc-danger-border);
+}
+
+.vc-kyc-slot-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--vc-fg-secondary);
+}
+
+.vc-kyc-drop-btn {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: none;
+  border-radius: var(--vc-radius-sm);
+  background-color: var(--vc-surface);
+  color: var(--vc-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.vc-kyc-drop-btn strong {
+  font-size: 0.78rem;
+  color: var(--vc-fg);
+}
+
+.vc-kyc-drop-btn span {
+  font-size: 0.75rem;
+  color: var(--vc-muted);
+}
+
+.vc-kyc-drop-btn:focus-visible,
+.vc-kyc-thumb-btn:focus-visible {
+  outline: 2px solid var(--vc-focus);
+  outline-offset: 2px;
+}
+
+.vc-kyc-drop-btn:hover:not(:disabled) {
+  background-color: var(--vc-surface-hover);
+  color: var(--vc-brand-text);
+}
+
+.vc-kyc-drop-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.vc-kyc-preview-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--vc-radius-sm);
+  overflow: hidden;
+  background-color: var(--vc-surface-2);
+  border: 1px solid var(--vc-border);
+}
+
+.vc-kyc-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-kyc-upload-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.vc-kyc-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.vc-kyc-progress-fill {
+  height: 100%;
+  background: #ffffff;
+  transition: width 120ms ease;
+}
+
+.vc-kyc-status-pill {
+  position: absolute;
+  left: 0.4rem;
+  bottom: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.vc-kyc-status-pill.is-done {
+  background: rgba(4, 120, 87, 0.95);
+  color: #ffffff;
+}
+
+.vc-kyc-slot-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.vc-kyc-file-size {
+  font-size: 0.75rem;
+  color: var(--vc-muted);
+}
+
+.vc-kyc-slot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.vc-kyc-del-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.vc-kyc-slot-error {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--vc-danger-fg);
+  line-height: 1.35;
+}
+
+/* Detail Drawer Viewer */
+.vc-kyc-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--vc-border);
+}
+
+.vc-kyc-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--vc-radius-md);
+  border: 1px dashed var(--vc-border-strong);
+  background-color: var(--vc-surface-2);
+  color: var(--vc-muted);
+  font-size: 0.8125rem;
+}
+
+.vc-kyc-thumb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.vc-kyc-thumb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--vc-fg-secondary);
+}
+
+.vc-kyc-thumb-btn {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-radius-sm);
+  overflow: hidden;
+  background-color: var(--vc-surface-2);
+  cursor: zoom-in;
+}
+
+.vc-kyc-thumb-btn:hover .vc-kyc-thumb-zoom,
+.vc-kyc-thumb-btn:focus-visible .vc-kyc-thumb-zoom {
+  opacity: 1;
+}
+
+.vc-kyc-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-kyc-thumb-zoom {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.35rem;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.vc-kyc-thumb-error {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--vc-radius-sm);
+  border: 1px solid var(--vc-danger-border);
+  background-color: var(--vc-danger-bg);
+  color: var(--vc-danger-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  text-align: center;
+  padding: 0.4rem;
+}
+
+/* Lightbox */
+.vc-lightbox-overlay {
+  z-index: 1200;
+  padding: 1.25rem;
+}
+
+.vc-lightbox {
+  width: 100%;
+  max-width: 920px;
+  max-height: 92vh;
+  background-color: var(--vc-surface);
+  border: 1px solid var(--vc-border);
+  border-radius: var(--vc-radius-lg);
+  box-shadow: var(--vc-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vc-lightbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.15rem;
+  border-bottom: 1px solid var(--vc-border);
+  flex-wrap: wrap;
+}
+
+.vc-lightbox-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.vc-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.vc-lightbox-stage {
+  padding: 1.25rem;
+  background-color: #0b1120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  min-height: 360px;
+  max-height: 75vh;
+}
+
+.vc-lightbox-img {
+  max-width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+  transition: transform 180ms ease;
+  border-radius: 4px;
+}
+
+@media (max-width: 640px) {
+  .vc-kyc-grid,
+  .vc-kyc-viewer-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vc-kyc-thumb-zoom {
+    opacity: 1;
+  }
+}

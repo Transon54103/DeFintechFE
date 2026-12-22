@@ -1,4 +1,4 @@
-# Spec: Loan Management (`/api/loan`) (`loan-management`) — V1
+# Spec: Loan Management (`/api/loan`) (`loan-management`) — V2
 
 Module ID: `loan-management`
 Depends on: `auth-client` ([SPEC-auth-client.md](./SPEC-auth-client.md))
@@ -10,8 +10,8 @@ Nâng cấp phân hệ **Thao tác Khoản vay** tại đường dẫn `/loans` 
 
 Người vận hành có quyền tương ứng có thể:
 - Xem và lọc danh sách đơn vay (`GET /api/loan`), nhận diện rõ các đơn đang chờ Hangfire job thẩm định (`status = 0: Pending`, `1: Processing`) và kết quả sau thẩm định (`APPROVE`, `REJECT`, `MANUAL`, `CONTRACT_INT_FAIL`, `ERROR`).
-- Xem chi tiết đơn vay (`GET /api/loan/{id}`).
-- Tạo đơn vay mới (`POST /api/loan`) với đầy đủ 5 trường chuẩn của Backend: `requestId`, `cicScore`, `fullName`, `loanAmount`, `term`.
+- Tạo đơn vay mới (`POST /api/loan`) với đầy đủ 5 trường chuẩn (`requestId`, `cicScore`, `fullName`, `loanAmount`, `term`) **và bắt buộc đính kèm 3 ảnh định danh trên Cloudflare R2** (`SELFIE`, `CCCD_FRONT`, `CCCD_BACK`) theo cơ chế **tải ngầm ngay khi chọn ảnh (Eager Upload)** (`POST /api/loan/upload-urls` → `PUT <uploadUrl>` trực tiếp R2; khi bấm Gửi đơn vay sẽ gọi thẳng `POST /api/loan` kèm `documents[]`, cần bật Lifecycle Rule tự xóa `temp/` sau 24h trên R2).
+- Xem chi tiết đơn vay (`GET /api/loan/{id}` kèm `documents[].viewUrl` có hiệu lực `15 phút`, hỗ trợ Lightbox phóng to/xoay 90° và nút làm mới liên kết khi hết hạn).
 - Xóa đơn vay (`DELETE /api/loan/{id}` trả `204 No Content`) kèm hộp thoại xác nhận an toàn.
 
 ## Tech Stack
@@ -31,13 +31,17 @@ Test:  npm test -- --run
 ```text
 src/
   api/
-    loanApi.ts                 → GET /api/loan, GET /api/loan/{id}, POST /api/loan, DELETE /api/loan/{id}
-  components/
+    loanApi.ts                 → GET /api/loan, GET /api/loan/{id}, POST /api/loan/upload-urls, POST /api/loan, DELETE /api/loan/{id}
+  features/
     loans/
-      LoanOperations.tsx       → Bảng danh sách, bộ lọc Status/Result, Modal tạo đơn, Xác nhận xóa, Drawer chi tiết
-    BadgesAndSelect.tsx        → Cập nhật ResultBadge hỗ trợ thêm MANUAL và ERROR
+      LoanOperations.tsx       → Bảng danh sách (sort created_on, polling 15s), bộ lọc, Modal tạo đơn 3 bước R2, Drawer chi tiết
+      BadgesAndSelect.tsx      → StatusBadge, ResultBadge (APPROVE/REJECT/MANUAL/CONTRACT_INT_FAIL/ERROR), FilterDropdown
+      loanDocuments.ts         → Validate file (JPEG/PNG/WEBP, 1B..5MB), payload builder, uploadFileToR2 (XHR, không gửi JWT)
+      KycUploadSection.tsx     → 3 ô upload kéo-thả, preview tự revokeObjectURL, tiến trình %, retry riêng từng ảnh
+      KycDocumentViewer.tsx    → Lưới 3 ảnh trong Drawer, xử lý hết hạn viewUrl, Lightbox phóng to + xoay 90°
 tests/
   loanApi.test.ts              → Kiểm thử mapping payload POST (requestId, term) và xử lý DELETE 204
+  loanDocuments.test.ts        → Kiểm thử validate file, payload builder, presign API và uploadFileToR2 không gửi Authorization
 ```
 
 ## Code Style

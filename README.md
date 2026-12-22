@@ -61,6 +61,7 @@ tasks/                    # Plan & checklist triển khai (plan.md, todo.md)
 ## Tài liệu tham khảo
 
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Kiến trúc tổng thể, luồng dữ liệu, quy ước hooks & hướng dẫn mở rộng tính năng mới
+- [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — Hướng dẫn triển khai Production (Docker + Nginx, Windows IIS, Vercel) & rollback
 - [PRODUCT.md](./PRODUCT.md) — Mục tiêu sản phẩm & ràng buộc nghiệp vụ
 - [FRONTEND-API-GUIDE.md](./FRONTEND-API-GUIDE.md) — Hợp đồng REST API của `.NET 8 Backend`
 - [tasks/plan.md](./tasks/plan.md) & [tasks/todo.md](./tasks/todo.md) — Kế hoạch và tiến độ V1/V2
