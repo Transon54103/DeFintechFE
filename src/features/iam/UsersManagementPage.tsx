@@ -31,7 +31,7 @@ import { rolesApi } from '../../api/rolesApi';
 import { queryKeys } from '../../api/queryKeys';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { usePagination } from '../../hooks/usePagination';
+import { resolveTotalPages, usePagination } from '../../hooks/usePagination';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { getErrorMessage } from '../../utils/errors';
@@ -62,7 +62,6 @@ export const UsersManagementPage: React.FC = () => {
     pageSize,
     setPageNumber,
     setPageSize,
-    getTotalPages,
   } = usePagination({ initialPage: 1, initialPageSize: 20 });
 
   // Detail Drawer
@@ -134,7 +133,11 @@ export const UsersManagementPage: React.FC = () => {
     setSelectedUserId(u ? u.id : null);
   };
 
-  const totalPages = getTotalPages(totalRecords);
+  const totalPages = resolveTotalPages(
+    usersQuery.data?.totalPages,
+    totalRecords,
+    pageSize
+  );
 
   const loadUsers = () => {
     void usersQuery.refetch();
@@ -479,6 +482,7 @@ export const UsersManagementPage: React.FC = () => {
               <option value={10}>10 / trang</option>
               <option value={20}>20 / trang</option>
               <option value={50}>50 / trang</option>
+              <option value={100}>100 / trang</option>
             </select>
             <button
               type="button"

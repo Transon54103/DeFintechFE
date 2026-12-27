@@ -3,17 +3,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   FileSpreadsheet,
+  FileText,
   GitBranch,
   Loader2,
   Lock,
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { DeCheckRuleItem } from '../../types/api';
+import type { DeCheckRuleItem, LoanContractConfig } from '../../types/api';
 import {
+  DEFAULT_LOAN_CONTRACT_CONFIG,
   buildUpdateRuleConfigPayload,
   parseDeCheckFlowSetting,
   parseDeCheckRuleConfigSetting,
+  parseLoanContractConfigSetting,
   settingsApi,
 } from '../../api/settingsApi';
 import { queryKeys } from '../../api/queryKeys';
@@ -25,9 +28,10 @@ import type { MatrixTargetBinding } from './matrixEngine';
 import { DeCheckFlowEditor } from './DeCheckFlowEditor';
 import { DeCheckRuleEditor } from './DeCheckRuleEditor';
 import { LoanPackageGenerator } from './LoanPackageGenerator';
+import { LoanContractConfigEditor } from './LoanContractConfigEditor';
 
-type DeConfigTab = 'flow' | 'rules' | 'generator';
-const DE_TABS_ORDER: DeConfigTab[] = ['flow', 'rules', 'generator'];
+type DeConfigTab = 'flow' | 'rules' | 'generator' | 'contract';
+const DE_TABS_ORDER: DeConfigTab[] = ['flow', 'rules', 'generator', 'contract'];
 
 export const DeSettingsPage: React.FC = () => {
   const { hasPermission } = useAuth();
@@ -41,6 +45,7 @@ export const DeSettingsPage: React.FC = () => {
     flow: null,
     rules: null,
     generator: null,
+    contract: null,
   });
 
   const { confirmDiscard } = useUnsavedChanges(
@@ -66,10 +71,18 @@ export const DeSettingsPage: React.FC = () => {
       const rulesItem = settingsList.find(
         (s) => s.settingKey === 'DeCheckRuleConfig'
       );
+      const contractItem = settingsList.find(
+        (s) => s.settingKey === 'LoanContractConfig'
+      );
+      const parsedContract = parseLoanContractConfigSetting(
+        contractItem?.settingValue
+      );
       return {
         flow: parseDeCheckFlowSetting(flowItem?.settingValue),
         ruleConfig: parseDeCheckRuleConfigSetting(rulesItem?.settingValue),
         registeredNodes: nodesRes.data ?? [],
+        contractConfig: parsedContract.config,
+        contractConfigExists: parsedContract.exists,
       };
     },
   });
@@ -77,6 +90,10 @@ export const DeSettingsPage: React.FC = () => {
   const flow = settingsQuery.data?.flow ?? [];
   const ruleConfig = settingsQuery.data?.ruleConfig ?? [];
   const registeredNodes = settingsQuery.data?.registeredNodes ?? [];
+  const contractConfig =
+    settingsQuery.data?.contractConfig ?? DEFAULT_LOAN_CONTRACT_CONFIG;
+  const contractConfigExists =
+    settingsQuery.data?.contractConfigExists ?? false;
   const loading = settingsQuery.isPending || settingsQuery.isFetching;
   const loadError = settingsQuery.error
     ? getErrorMessage(settingsQuery.error, 'Lỗi kết nối /api/settings.')
@@ -188,6 +205,19 @@ export const DeSettingsPage: React.FC = () => {
       return {
         ...(prev as NonNullable<typeof settingsQuery.data>),
         ruleConfig: nextRules,
+      };
+    });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
+  };
+
+  const handleContractConfigSaved = (nextConfig: LoanContractConfig) => {
+    setEditorDirty(false);
+    queryClient.setQueryData(queryKeys.settings.bundle(), (prev) => {
+      if (!prev || typeof prev !== 'object') return prev;
+      return {
+        ...(prev as NonNullable<typeof settingsQuery.data>),
+        contractConfig: nextConfig,
+        contractConfigExists: true,
       };
     });
     void queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
@@ -318,6 +348,24 @@ export const DeSettingsPage: React.FC = () => {
             <FileSpreadsheet size={15} aria-hidden="true" />
             <span>Thiết kế Matrix JSON</span>
           </button>
+
+          <button
+            ref={(el) => {
+              tabRefs.current.contract = el;
+            }}
+            id="de-tab-contract"
+            type="button"
+            role="tab"
+            tabIndex={deTab === 'contract' ? 0 : -1}
+            aria-selected={deTab === 'contract'}
+            aria-controls="de-tabpanel-contract"
+            className={`vc-subtab ${deTab === 'contract' ? 'is-active' : ''}`}
+            onClick={() => switchTab('contract')}
+            onKeyDown={(e) => handleTabKeyDown(e, 'contract')}
+          >
+            <FileText size={15} aria-hidden="true" />
+            <span>Mẫu Hợp đồng PDF</span>
+          </button>
         </div>
       </div>
 
@@ -362,7 +410,7 @@ export const DeSettingsPage: React.FC = () => {
             onNotify={notify}
           />
         </section>
-      ) : (
+      ) : deTab === 'generator' ? (
         <section
           id="de-tabpanel-generator"
           role="tabpanel"
@@ -374,6 +422,21 @@ export const DeSettingsPage: React.FC = () => {
             canWrite={canWrite}
             targetBinding={matrixTargetBinding}
             onApplyToNodeRule={handleApplyMatrixToNodeRule}
+            onNotify={notify}
+          />
+        </section>
+      ) : (
+        <section
+          id="de-tabpanel-contract"
+          role="tabpanel"
+          aria-labelledby="de-tab-contract"
+        >
+          <LoanContractConfigEditor
+            initialConfig={contractConfig}
+            configExists={contractConfigExists}
+            canWrite={canWrite}
+            onConfigSaved={handleContractConfigSaved}
+            onDirtyChange={setEditorDirty}
             onNotify={notify}
           />
         </section>

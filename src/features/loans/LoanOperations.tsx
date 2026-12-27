@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   AlertTriangle,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Filter,
@@ -24,6 +30,7 @@ import { queryKeys } from '../../api/queryKeys';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDebounce } from '../../hooks/useDebounce';
+import { resolveTotalPages, usePagination } from '../../hooks/usePagination';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { getErrorMessage, isAbortError } from '../../utils/errors';
@@ -36,6 +43,7 @@ import {
 } from './BadgesAndSelect';
 import { KycUploadSection, type SubmitStep } from './KycUploadSection';
 import { KycDocumentViewer } from './KycDocumentViewer';
+import { LoanContractPanel } from './LoanContractPanel';
 import {
   LOAN_DOC_META,
   LOAN_DOC_ORDER,
@@ -99,10 +107,19 @@ export const LoanOperations: React.FC = () => {
   const debouncedSearchQuery = useDebounce(searchQuery, 200);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [resultFilter, setResultFilter] = useState<string>('ALL');
+  const {
+    pageNumber,
+    pageSize,
+    setPageNumber,
+    setPageSize,
+    resetPage,
+  } = usePagination({ initialPage: 1, initialPageSize: 20 });
 
   // Detail Drawer state
   const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
+  const [isContractOverlayOpen, setIsContractOverlayOpen] =
+    useState<boolean>(false);
 
   // Create Modal state
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
@@ -151,14 +168,23 @@ export const LoanOperations: React.FC = () => {
   const [loanToDelete, setLoanToDelete] = useState<LoanOrder | null>(null);
 
   const loansQuery = useQuery({
-    queryKey: queryKeys.loans.list(),
+    queryKey: queryKeys.loans.list(pageNumber, pageSize),
     queryFn: async ({ signal }) => {
-      const res = await loanApi.getAll(signal);
-      return res.data ?? [];
+      const res = await loanApi.getAll(pageNumber, pageSize, signal);
+      return (
+        res.data ?? {
+          data: [],
+          totalRecords: 0,
+          pageNumber,
+          pageSize,
+          totalPages: 1,
+        }
+      );
     },
+    placeholderData: keepPreviousData,
     // Tự động polling khi còn đơn Pending/Processing chờ Hangfire appraisal-job, dừng khi tab ẩn
     refetchInterval: (query) => {
-      const list = query.state.data ?? [];
+      const list = query.state.data?.data ?? [];
       const hasPending = list.some(
         (l) =>
           l.status === LoanStatus.Pending || l.status === LoanStatus.Processing
@@ -168,7 +194,13 @@ export const LoanOperations: React.FC = () => {
     refetchIntervalInBackground: false,
   });
 
-  const loans = loansQuery.data ?? [];
+  const loans = loansQuery.data?.data ?? [];
+  const totalRecords = loansQuery.data?.totalRecords ?? 0;
+  const totalPages = resolveTotalPages(
+    loansQuery.data?.totalPages,
+    totalRecords,
+    pageSize
+  );
   const loading = loansQuery.isPending || loansQuery.isFetching;
   const loadError = loansQuery.error
     ? getErrorMessage(
@@ -223,6 +255,8 @@ export const LoanOperations: React.FC = () => {
           `Đã tạo đơn ${dto.requestId} (Pending). Hangfire appraisal-job sẽ thẩm định trong vòng 1 phút.`
       );
       closeCreateModal();
+      // Đơn mới tạo được Backend sắp xếp Id DESC nên nằm ở trang 1
+      resetPage();
       await queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
     },
     onError: (err) => {
@@ -242,6 +276,9 @@ export const LoanOperations: React.FC = () => {
         setSelectedLoanId(null);
       }
       setLoanToDelete(null);
+      if (loans.length <= 1 && pageNumber > 1) {
+        setPageNumber((p) => Math.max(1, p - 1));
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
     },
     onError: (err) => {
@@ -270,7 +307,7 @@ export const LoanOperations: React.FC = () => {
     isCreateOpen || selectedLoanId !== null || loanToDelete !== null;
   useBodyScrollLock(hasOverlay);
   useEscapeKey(hasOverlay, () => {
-    if (isLightboxOpen) return;
+    if (isLightboxOpen || isContractOverlayOpen) return;
     if (loanToDelete && !deleting) setLoanToDelete(null);
     else if (isCreateOpen && !submitting) closeCreateModal();
     else if (selectedLoanId !== null) setSelectedLoanId(null);
@@ -282,7 +319,7 @@ export const LoanOperations: React.FC = () => {
 
   const openCreateModal = () => {
     resetCreateDocuments();
-    setFormRequestId(generateNextRequestId(loans.length));
+    setFormRequestId(generateNextRequestId(totalRecords));
     setFormFullName('');
     setFormCicScore('720');
     setFormLoanAmount('8000000');
@@ -1033,6 +1070,53 @@ export const LoanOperations: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        {/* Server Pagination Footer */}
+        <div className="vc-pagination-bar">
+          <div className="vc-pagination-meta">
+            <span className="vc-text-xs vc-muted vc-tabular">
+              Tổng <strong>{totalRecords}</strong> đơn vay · Trang{' '}
+              <strong>{pageNumber}</strong> / {totalPages}
+            </span>
+            {hasActiveFilter && (
+              <span className="vc-text-xs vc-muted">
+                · Đang lọc trên trang hiện tại ({filteredLoans.length}/{loans.length})
+              </span>
+            )}
+          </div>
+          <div className="vc-pagination-controls">
+            <select
+              className="vc-select vc-input-compact"
+              style={{ minWidth: '120px' }}
+              aria-label="Số đơn vay mỗi trang"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+            >
+              <option value={10}>10 / trang</option>
+              <option value={20}>20 / trang</option>
+              <option value={50}>50 / trang</option>
+              <option value={100}>100 / trang</option>
+            </select>
+            <button
+              type="button"
+              className="vc-icon-btn"
+              disabled={pageNumber <= 1 || loading}
+              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+              aria-label="Trang trước"
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="vc-icon-btn"
+              disabled={pageNumber >= totalPages || loading}
+              onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
+              aria-label="Trang sau"
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Create Loan Modal */}
@@ -1380,6 +1464,12 @@ export const LoanOperations: React.FC = () => {
                     isRefreshing={detailQuery.isFetching}
                     onRefresh={() => void detailQuery.refetch()}
                     onLightboxOpenChange={setIsLightboxOpen}
+                  />
+
+                  <LoanContractPanel
+                    loanOrderId={selectedLoanDetail.id}
+                    loanResult={selectedLoanDetail.result}
+                    onOverlayOpenChange={setIsContractOverlayOpen}
                   />
 
                   {canDelete && (

@@ -4,8 +4,10 @@
 export const queryKeys = {
   loans: {
     all: ['loans'] as const,
-    list: () => [...queryKeys.loans.all, 'list'] as const,
+    list: (pageNumber = 1, pageSize = 20) =>
+      [...queryKeys.loans.all, 'list', pageNumber, pageSize] as const,
     detail: (id: number) => [...queryKeys.loans.all, 'detail', id] as const,
+    contract: (id: number) => [...queryKeys.loans.all, 'contract', id] as const,
   },
   settings: {
     all: ['settings'] as const,

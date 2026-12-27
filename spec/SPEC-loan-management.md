@@ -1,4 +1,4 @@
-# Spec: Loan Management (`/api/loan`) (`loan-management`) — V2
+# Spec: Loan Management (`/api/loan`) (`loan-management`) — V4
 
 Module ID: `loan-management`
 Depends on: `auth-client` ([SPEC-auth-client.md](./SPEC-auth-client.md))
@@ -9,9 +9,10 @@ Capability Map: [capability-map.md](./capability-map.md)
 Nâng cấp phân hệ **Thao tác Khoản vay** tại đường dẫn `/loans` để làm việc 100% với REST API thực tế `/api/loan` của `.NET 8 DeFintechService` và tuân thủ phân quyền `loan:read`, `loan:write`, `loan:delete`.
 
 Người vận hành có quyền tương ứng có thể:
-- Xem và lọc danh sách đơn vay (`GET /api/loan`), nhận diện rõ các đơn đang chờ Hangfire job thẩm định (`status = 0: Pending`, `1: Processing`) và kết quả sau thẩm định (`APPROVE`, `REJECT`, `MANUAL`, `CONTRACT_INT_FAIL`, `ERROR`).
+- Xem và lọc danh sách đơn vay theo **phân trang phía server** (`GET /api/loan?pageNumber=1&pageSize=20`, sắp xếp `Id DESC`, đọc `totalPages` từ Backend), nhận diện rõ các đơn đang chờ Hangfire job thẩm định (`status = 0: Pending`, `1: Processing`) và kết quả sau thẩm định (`APPROVE`, `REJECT`, `MANUAL`, `CONTRACT_INT_FAIL`, `ERROR`). *(Chi tiết chuẩn phân trang chung tại [SPEC-pagination.md](./SPEC-pagination.md).)*
 - Tạo đơn vay mới (`POST /api/loan`) với đầy đủ 5 trường chuẩn (`requestId`, `cicScore`, `fullName`, `loanAmount`, `term`) **và bắt buộc đính kèm 3 ảnh định danh trên Cloudflare R2** (`SELFIE`, `CCCD_FRONT`, `CCCD_BACK`) theo cơ chế **tải ngầm ngay khi chọn ảnh (Eager Upload)** (`POST /api/loan/upload-urls` → `PUT <uploadUrl>` trực tiếp R2; khi bấm Gửi đơn vay sẽ gọi thẳng `POST /api/loan` kèm `documents[]`, cần bật Lifecycle Rule tự xóa `temp/` sau 24h trên R2).
 - Xem chi tiết đơn vay (`GET /api/loan/{id}` kèm `documents[].viewUrl` có hiệu lực `15 phút`, hỗ trợ Lightbox phóng to/xoay 90° và nút làm mới liên kết khi hết hạn).
+- Xem, tải xuống và tạo/tạo lại **Hợp đồng vay PDF** (`GET /api/loan/{id}/contract`, `POST /api/loan/{id}/contract/generate`) ngay trong Drawer đối với đơn `APPROVE` / `CONTRACT_INT_FAIL` (chi tiết tại [SPEC-loan-contract-pdf.md](./SPEC-loan-contract-pdf.md)).
 - Xóa đơn vay (`DELETE /api/loan/{id}` trả `204 No Content`) kèm hộp thoại xác nhận an toàn.
 
 ## Tech Stack
@@ -39,9 +40,11 @@ src/
       loanDocuments.ts         → Validate file (JPEG/PNG/WEBP, 1B..5MB), payload builder, uploadFileToR2 (XHR, không gửi JWT)
       KycUploadSection.tsx     → 3 ô upload kéo-thả, preview tự revokeObjectURL, tiến trình %, retry riêng từng ảnh
       KycDocumentViewer.tsx    → Lưới 3 ảnh trong Drawer, xử lý hết hạn viewUrl, Lightbox phóng to + xoay 90°
+      LoanContractPanel.tsx    → Trạng thái hợp đồng PDF (polling 4s), copy SHA-256, xác nhận tạo lại & Modal xem PDF iframe
 tests/
   loanApi.test.ts              → Kiểm thử mapping payload POST (requestId, term) và xử lý DELETE 204
   loanDocuments.test.ts        → Kiểm thử validate file, payload builder, presign API và uploadFileToR2 không gửi Authorization
+  loanContract.test.ts         → Kiểm thử getContract (200/404), generateContract, isContractUrlExpired & LoanContractConfig PascalCase
 ```
 
 ## Code Style

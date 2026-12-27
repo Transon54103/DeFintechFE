@@ -14,6 +14,24 @@ export function computeTotalPages(
   return Math.max(1, Math.ceil(Math.max(0, totalRecords) / safeSize));
 }
 
+/**
+ * Ưu tiên dùng trực tiếp `totalPages` từ Backend (fallback về `computeTotalPages` nếu thiếu).
+ */
+export function resolveTotalPages(
+  apiTotalPages: number | undefined,
+  totalRecords: number,
+  pageSize: number
+): number {
+  if (
+    typeof apiTotalPages === 'number' &&
+    Number.isFinite(apiTotalPages) &&
+    apiTotalPages >= 1
+  ) {
+    return Math.floor(apiTotalPages);
+  }
+  return computeTotalPages(totalRecords, pageSize);
+}
+
 export function usePagination(options: UsePaginationOptions = {}) {
   const [pageNumber, setPageNumberState] = useState<number>(
     Math.max(1, Math.floor(options.initialPage ?? 1))

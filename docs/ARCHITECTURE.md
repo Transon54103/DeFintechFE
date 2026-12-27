@@ -36,8 +36,8 @@ flowchart LR
 | Phân hệ | Route | Quyền tối thiểu | Các file chính |
 |---|---|---|---|
 | `auth` | `/login` | Công khai (riêng đổi mật khẩu yêu cầu đã đăng nhập) | `LoginPage.tsx`, `ChangePasswordModal.tsx` |
-| `loans` | `/loans` | `loan:read` | `LoanOperations.tsx`, `BadgesAndSelect.tsx`, `loanDocuments.ts`, `KycUploadSection.tsx`, `KycDocumentViewer.tsx` *(auto-polling `15s` khi còn đơn `Pending`/`Processing`; **Eager Upload** 3 ảnh ngay khi chọn thẳng lên Cloudflare R2 qua Presigned URL với `AbortController` riêng từng ô)* |
-| `settings` | `/settings` | `settings:read` | `DeSettingsPage.tsx`, `DeCheckFlowEditor.tsx`, `DeCheckRuleEditor.tsx`, `LoanPackageGenerator.tsx`, `matrixEngine.ts` |
+| `loans` | `/loans` | `loan:read` | `LoanOperations.tsx`, `BadgesAndSelect.tsx`, `loanDocuments.ts`, `KycUploadSection.tsx`, `KycDocumentViewer.tsx`, `LoanContractPanel.tsx` *(phân trang server `usePagination` + `keepPreviousData`; auto-polling `15s` khi còn đơn `Pending`/`Processing`; **Eager Upload** 3 ảnh R2; xem/tải/tạo lại hợp đồng PDF)* |
+| `settings` | `/settings` | `settings:read` | `DeSettingsPage.tsx`, `DeCheckFlowEditor.tsx`, `DeCheckRuleEditor.tsx`, `LoanPackageGenerator.tsx`, `LoanContractConfigEditor.tsx`, `matrixEngine.ts` *(4 tab kèm cảnh báo chưa lưu & Read-only RBAC)* |
 | `iam` | `/users`, `/roles` | `users:read`, `roles:read` | `UsersManagementPage.tsx`, `RolesManagementPage.tsx` |
 
 ## 4. Danh sách Custom Hooks dùng chung (`src/hooks/`)
@@ -45,7 +45,7 @@ flowchart LR
 | Hook | Tác dụng | Đang dùng ở |
 |---|---|---|
 | `useDebounce(value, delayMs)` | Trì hoãn lọc/tìm kiếm khi người dùng đang gõ | `LoanOperations` |
-| `usePagination(opts)` | Quản lý `pageNumber`, `pageSize` (clamp `1..100`) và `getTotalPages` | `UsersManagementPage` |
+| `usePagination(opts)` | Quản lý `pageNumber`, `pageSize` (clamp `1..100`) và `resolveTotalPages` ưu tiên `totalPages` từ Backend | `LoanOperations`, `UsersManagementPage` |
 | `useUnsavedChanges(isDirty, msg)` | Cảnh báo `beforeunload` và trả `confirmDiscard()` khi chuyển tab/mục | `DeSettingsPage`, `RolesManagementPage` |
 | `useEscapeKey(active, handler)` | Đóng modal/drawer trên cùng bằng phím `Escape` (ổn định ref) | `Loans`, `Users`, `Roles`, `Matrix`, `ChangePasswordModal` |
 | `useBodyScrollLock(locked)` | Khóa cuộn nền theo bộ đếm (an toàn khi mở chồng 2 modal/drawer) | `Loans`, `Users`, `Roles`, `Matrix`, `ChangePasswordModal` |

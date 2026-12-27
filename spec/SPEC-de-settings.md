@@ -1,4 +1,4 @@
-# Spec: DE Check Settings & Dynamic Matrix (`/api/settings`) (`de-settings`) — V1
+# Spec: DE Check Settings & Dynamic Matrix (`/api/settings`) (`de-settings`) — V2
 
 Module ID: `de-settings`
 Depends on: `auth-client` ([SPEC-auth-client.md](./SPEC-auth-client.md))
@@ -12,6 +12,7 @@ Người vận hành có quyền tương ứng có thể:
 - Xem cấu hình `DeCheckFlow` và `DeCheckRuleConfig` trực tiếp từ PostgreSQL (`GET /api/settings`) cùng trạng thái Flow đang active trên cache (`GET /api/settings/flow`).
 - Chỉ chọn và sắp xếp các Node thực sự đã đăng ký DI từ `GET /api/settings/nodes`, cập nhật qua `PUT /api/settings/DeCheckFlow`.
 - Chỉnh sửa các cặp chỉ số `Rules` đơn hoặc chỉ số `Matrix JSON` đa chiều (thông qua công cụ **Matrix JSON Builder** không fix cứng định nghĩa) và lưu an toàn qua `PUT /api/settings/DeCheckRuleConfig`.
+- Xem và cập nhật **Mẫu Hợp đồng PDF** (`PUT /api/settings/LoanContractConfig`, chuẩn PascalCase) qua tab thứ 4 (`LoanContractConfigEditor.tsx`) — chi tiết tại [SPEC-loan-contract-pdf.md](./SPEC-loan-contract-pdf.md).
 
 ## Tech Stack
 

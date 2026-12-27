@@ -10,11 +10,17 @@ export interface ApiResponse<T = undefined> {
   data?: T | null;
 }
 
+export interface PaginationRequest {
+  pageNumber?: number;
+  pageSize?: number;
+}
+
 export interface PaginationResponse<T> {
   data: T[];
   totalRecords: number;
   pageNumber: number;
   pageSize: number;
+  totalPages?: number;
 }
 
 // ----------------------------------------------------------------------------
@@ -225,13 +231,62 @@ export interface CreateLoanOrderRequest {
   documents?: LoanDocumentInput[];
 }
 
+export const ContractPdfStatus = {
+  Pending: 'PENDING',
+  Generating: 'GENERATING',
+  Ready: 'READY',
+  Failed: 'FAILED',
+} as const;
+
+export type ContractPdfStatusValue =
+  (typeof ContractPdfStatus)[keyof typeof ContractPdfStatus];
+
+export interface LoanContract {
+  id: number;
+  loanOrderId: number;
+  contractCode: string;
+  fullName: string;
+  loanAmount: number;
+  term: number;
+  interestRate: number;
+  templateVersion: string;
+  pdfStatus: ContractPdfStatusValue;
+  pdfFileSize: number | null;
+  pdfSha256: string | null;
+  generatedAt: string | null;
+  errorMessage: string | null;
+  viewUrl: string | null;
+  downloadUrl: string | null;
+  urlExpiresAt: string | null;
+}
+
+export interface GenerateLoanContractRequest {
+  forceRegenerate?: boolean;
+}
+
+export interface LoanContractConfig {
+  LenderName: string;
+  LenderTaxCode: string;
+  LenderAddress: string;
+  LenderRepresentative: string;
+  LenderRepresentativeTitle: string;
+  DefaultAnnualInterestRate: number;
+  LatePenaltyRatePercent: number;
+  TemplateVersion: string;
+  ContractCity: string;
+}
+
 // ----------------------------------------------------------------------------
 // 5. Settings (/api/settings)
 // ----------------------------------------------------------------------------
 
 export interface DeCheckSetting {
   id: number;
-  settingKey: 'DeCheckFlow' | 'DeCheckRuleConfig' | string;
+  settingKey:
+    | 'DeCheckFlow'
+    | 'DeCheckRuleConfig'
+    | 'LoanContractConfig'
+    | string;
   settingValue: string;
   description: string;
 }
